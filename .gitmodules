@@ -1,0 +1,3 @@
+[submodule "rtl/rocket88"]
+	path = rtl/rocket88
+	url = https://github.com/SlithyMatt/rocket88.git

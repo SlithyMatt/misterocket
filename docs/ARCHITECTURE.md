@@ -1,0 +1,274 @@
+# MiSTeRocket Architecture (Draft)
+
+**Status:** draft. The main decisions are made (see section 13). Numbers marked *(TBD)* depend on timing closure or FPGA resource use and will be fixed once the first build fits.
+
+MiSTeRocket is an original game console core for the [MiSTer](https://github.com/MiSTer-devel) (DE10-Nano) built around the [ROCKET88](https://github.com/SlithyMatt/rocket88) CPU. Unlike the Rocket88 Computer reference system, it has **no boot ROM and no resident OS**. The user loads a program file from the OSD, the core copies it into memory at a fixed address, and the CPU starts running it there. Each program brings its own "kernel": interrupt handlers, drivers and any library code it needs.
+
+The design aims to give an 8-bit CPU as much memory, video and sound as the DE10-Nano can provide. It does this through hardware that does the heavy lifting: banked memory, a tile/sprite video processor, DMA, and audio hardware that streams samples from memory.
+
+---
+
+## 1. Design Goals
+
+1. **Bare metal, single program.** Nothing runs before the program, and nothing stays resident apart from it. The hardware state at entry is documented and deterministic.
+2. **Gaming first.** Up to 6 game controllers, plus keyboard and mouse, a frame IRQ and a raster IRQ, sprites, scrolling, and a hardware mixer.
+3. **Maximum resources.** The full 32 MB SDRAM is reachable through banking, and large program images load in one step.
+4. **Deterministic timing.** The CPU speed is fixed, so a game runs the same on every MiSTer. Memory contention stalls the CPU predictably and never corrupts data.
+5. **CRT and HDMI friendly.** The native modes work on a 15 kHz CRT through the analog I/O board, and the MiSTer scaler handles HDMI.
+6. **Same ISA as upstream.** It uses the unmodified ROCKET88 instruction set, so `r88asm` and any future C++ emulator work as they are.
+
+---
+
+## 2. Top-Level Block Diagram
+
+```
+                 ┌──────────────────────── emu (MiSTeRocket.sv) ────────────────────────┐
+  hps_io ───────►│ ioctl (program load) ──► Loader ──┐                                  │
+  (OSD, joy,     │ joystick/ps2/mouse ─────► Input   │                                  │
+   kbd, mouse,   │ sd_* (save file)  ◄────► SaveCtl  │                                  │
+   saves)        │                                   ▼                                  │
+                 │  ROCKET88 ◄──► Bus/MMU ◄──► SDRAM arbiter ◄──► SDRAM (32 MB)         │
+                 │   CPU          │   ▲              ▲   ▲                              │
+                 │                │   │              │   │                              │
+                 │                ▼   │              │   │                              │
+                 │             I/O regs  DMA engine ─┘   │                              │
+                 │                │      │               │                              │
+                 │                ▼      ▼               │                              │
+                 │              VDP (VRAM in BRAM) ──────┼──► VGA_R/G/B, HS, VS, DE     │
+                 │              APU (PSG + FM + PCM) ────┘──► AUDIO_L/R                 │
+                 └──────────────────────────────────────────────────────────────────────┘
+```
+
+Everything shown is in the `emu` module. The MiSTer `sys/` framework (from `Template_MiSTer`) handles HDMI scaling, the OSD, the analog output and the HPS link, and is used unmodified.
+
+---
+
+## 3. Clocks and CPU Speed
+
+| Clock | Frequency | Used for |
+|-------|-----------|----------|
+| `clk_sys` | 100 MHz *(TBD: 96-114 MHz)* | Bus, MMU, VDP, APU, SDRAM controller |
+| SDRAM clock | `clk_sys`, phase-shifted | SDRAM chip |
+| CPU step enable | `clk_sys` / 8 = **12.5 MHz** *(TBD)* | One ROCKET88 microcode step per enable |
+| Pixel enable | `clk_sys` / 16 = 6.25 MHz (low-res), / 4 = 25 MHz (high-res) | Video timing |
+
+ROCKET88 runs one microcode step per clock, and a typical instruction takes 2 cycles (4 steps). At 12.5 MHz that is about **3.1 million instructions per second**. Its 16-bit register pairs and DD/EE shadow registers make it roughly comparable to a 6502 at 8-10 MHz for game code.
+
+**Wait states:** ROCKET88 has no READY pin, so the bus stalls the CPU by withholding its step enable. A step never starts until its memory access is complete. Fast resources (I/O, BRAM) never stall. SDRAM stalls only when it collides with a refresh, DMA or audio fetch.
+
+**Upstream CPU interface (done in the rocket88 repo):** the `Rocket88` module has a `clkEn` input and a split data bus (`dIn`/`dOut`). The core is clocked directly by `clk_sys`, and the bus asserts `clkEn` once per step, so there is no derived clock. The ISA and microcode are unchanged. The microcode dump is identical, and the CPU testbench passes with the clock enable switching.
+
+---
+
+## 4. Memory
+
+### 4.1 Physical Memory
+
+| Region | Size | Technology | Notes |
+|--------|------|-----------|-------|
+| Main RAM | 32 MB | SDRAM | The program image is loaded at physical address 0. Everything after it is free RAM. |
+| VRAM | 128 KB *(TBD)* | BRAM | Tiles, maps, bitmaps and sprite graphics. It is dual-ported, so the VDP never waits. |
+| Sprite attribute table | 1 KB | BRAM | 128 sprites × 8 bytes |
+| Palette | 1 KB | BRAM | 256 colors × RGB888, at a 4-byte stride |
+| Save RAM | 128 KB *(TBD)* | BRAM | Backed by a `.sav` file on the SD card through the MiSTer save mechanism |
+
+The DE10-Nano DDR3, reached through the `sys` DDRAM port, could add hundreds of MB more. It is left for a later phase, as a DMA-only bulk store, because its latency is too high for direct CPU access.
+
+### 4.2 CPU Address Space (64 KB)
+
+The 64 KB CPU space is divided into **eight 8 KB slots**. Each slot has a 16-bit **page register** that selects which 8 KB physical page appears there.
+
+| CPU address | Slot | Reset mapping |
+|-------------|------|---------------|
+| $0000-$1FFF | 0 | SDRAM page 0 (program bytes $0000-$1FFF) |
+| $2000-$3FFF | 1 | SDRAM page 1 |
+| $4000-$5FFF | 2 | SDRAM page 2 |
+| $6000-$7FFF | 3 | SDRAM page 3 |
+| $8000-$9FFF | 4 | SDRAM page 4 |
+| $A000-$BFFF | 5 | SDRAM page 5 |
+| $C000-$DFFF | 6 | SDRAM page 6 |
+| $E000-$FFFF | 7 | SDRAM page 7, **with the I/O page at $FE00-$FEFF always on top** |
+
+At reset the first 64 KB of the program image (except $FE00-$FEFF) is therefore mapped flat. A program up to about 63.5 KB never has to touch the banking registers.
+
+Page number encoding:
+
+| Page | Selects |
+|------|---------|
+| $0000-$0FFF | SDRAM, 8 KB pages (32 MB) |
+| $1000-$3FFF | Reserved for 64/128 MB SDRAM modules |
+| $8000-$800F | VRAM (16 × 8 KB) |
+| $8100-$810F | Save RAM (16 × 8 KB) |
+| $8200 | Sprite attribute table (1 KB) + palette (1 KB), mirrored to fill the 8 KB |
+| others | Open bus: reads return $FF, writes are ignored |
+
+Mapping VRAM straight into the CPU space lets programs update tiles and maps with ordinary `sta` instructions, with no data port. DMA (section 7) handles bulk transfers.
+
+### 4.3 Boot and Program Entry
+
+1. When the user selects a file in the OSD, the core holds the CPU in reset and streams the file into SDRAM, starting at physical address 0, through `ioctl_download`.
+2. When the download finishes, the core resets the page registers, the I/O registers, the VDP, the APU and DMA to the documented defaults. The SDRAM beyond the image is cleared to $00 up to a fixed size *(TBD)*, so every boot starts from the same memory state.
+3. The core releases reset. During the CPU's reset-vector fetch, the bus returns **$0000** in place of the bytes at $FFFE-$FFFF. **Execution always begins at CPU address $0000, which is the first byte of the file.**
+4. The program sets up its own stack (`lds`) and writes its IRQ/NMI vectors to $FFFA-$FFFD. That is ordinary RAM in slot 7, so a small program has to write them, and a 64 KB image can simply contain them.
+
+The OSD **Reset** option restarts the CPU at $0000 without reloading the file. **Reload** downloads the file again for a truly clean start.
+
+### 4.4 Program File Format
+
+The format is a raw binary with the extension `.R88`. Byte 0 of the file is loaded at physical SDRAM address 0, which is CPU address $0000 at reset. There is no header, so `r88asm` output with `.org $0000` loads directly. Larger games put their assets after the first 64 KB and reach them by banking, using the physical address of each asset (file offset = physical address).
+
+The maximum image size is 32 MB minus a reserved area *(TBD)*. MiSTer downloads run at several MB/s, so even a large image loads in a few seconds.
+
+---
+
+## 5. Video (VDP)
+
+The VDP is original hardware, with ideas taken from tile/sprite consoles and the Commander X16 VERA. It reads only BRAM, so the CPU and DMA never compete with the display for SDRAM.
+
+### 5.1 Output Modes
+
+| Mode | Active | Total | H freq | Notes |
+|------|--------|-------|--------|-------|
+| Low-res (default) | 320×240 | 400×262 | 15.6 kHz | Native 240p for CRTs; the scaler does integer scaling for HDMI |
+| High-res | 640×480 | 800×525 | 31.25 kHz | VGA 60 Hz; on analog output it needs a 31 kHz-capable display |
+
+Programs select the mode with a register. The OSD offers the standard MiSTer options: aspect ratio, scandoubler/scanline filters (`VGA_SL`) and the vertical crop/scale used by other cores.
+
+### 5.2 Layers
+
+Layers are drawn back to front: **backdrop color → Layer 0 → Layer 1 → Layer 2**, with sprites placed between layers by a per-sprite priority.
+
+- **Layers 0-2: tile or bitmap layers**, each configured independently:
+  - Tile mode: 8×8 or 16×16 tiles in 2/4/8 bpp, with map sizes from 32×32 to 128×128. Each map entry is 16 bits: a 10-bit tile index, H/V flip, a 4-bit palette offset and a priority bit.
+  - Bitmap mode: 320 or 640 pixels wide, 2/4/8 bpp, with any VRAM base address.
+  - Independent X/Y scroll for each layer.
+- **Per-line effects:** an optional line-scroll table in VRAM gives each layer an X scroll for every scanline (parallax, wobble). A raster IRQ at any line handles everything else.
+- **Budget check:** a 320×240 8 bpp bitmap is 75 KB, which fits in 128 KB VRAM with room for tiles. A full 640×480 bitmap does not fit at 8 bpp, so high-res is meant mainly for tile layers or a 2 bpp bitmap.
+
+### 5.3 Sprites
+
+- 128 sprites, each 8/16/32/64 pixels wide and high, in 4 or 8 bpp, with H/V flip, a palette offset and a priority (behind L0 / between L0-L1 / between L1-L2 / in front).
+- Up to 64 sprites and 512 sprite pixels per scanline *(TBD by line-buffer timing)*. Overflow and collision status bits are provided.
+
+### 5.4 Palette
+
+256 entries of 24-bit RGB, which can be written at any time. 4 bpp graphics use the palette offset to choose one of 16 sub-palettes.
+
+### 5.5 Video Interrupts and Status
+
+- Frame IRQ at the start of vertical blank.
+- Raster IRQ at a programmable line.
+- Readable current line and a VBlank flag.
+
+---
+
+## 6. Audio (APU)
+
+All sources are mixed into **16-bit stereo** and fed to `AUDIO_L/R`. The `sys` framework handles filtering and HDMI/analog output.
+
+| Source | Voices | Description |
+|--------|--------|-------------|
+| **PSG** | 16 | Square (with duty cycle), saw, triangle and noise. 16-bit frequency, 6-bit volume, L/R enable. A superset of the Rocket88 Computer's 4-voice generator. |
+| **FM** | 8 | YM2151-compatible 4-operator FM, using jotego's [jt51](https://github.com/jotego/jt51) (GPL-3.0, so its license is compatible). Programs access it through the usual address/data register pair, so existing YM2151 knowledge and tools carry over. |
+| **PCM** | 8 | Streams samples straight from SDRAM: 8- or 16-bit signed, or 4-bit ADPCM *(TBD)*. Each channel has a 24-bit start, length and loop point, a 16.16 pitch step, and an 8-bit L and R volume. It raises an IRQ when a sample ends. |
+
+A master mixer has a volume for each source group. PCM fetches use a high-priority slot in the SDRAM arbiter and are buffered in small FIFOs, so an occasional CPU stall cannot cause audio dropouts.
+
+---
+
+## 7. DMA Engine
+
+One DMA channel moves data between physical address spaces (SDRAM ↔ VRAM, sprite table, palette, save RAM). It supports:
+- copy, with a source and destination increment (for column writes into tile maps);
+- fill, with a constant byte;
+- a start-on-VBlank option.
+
+It runs in the background, so the CPU keeps running and loses only an occasional SDRAM step to it. A completion IRQ and a busy flag are provided. The 24-bit physical addresses are written as page and offset, matching the MMU's page numbering.
+
+---
+
+## 8. Input
+
+| Device | Source | Registers |
+|--------|--------|-----------|
+| Controllers 1-6 | `joystick_0`-`joystick_5` | A 16-bit button state for each player (D-pad + 12 buttons, named in the OSD `J1,...` string) and a signed 8-bit X/Y for each analog stick |
+| Paddle / spinner | `paddle_*`, `spinner_*` | 8-bit values for each player |
+| Keyboard | `ps2_key` | A 16-entry FIFO of raw set 2 scan codes, as on the Rocket88 Computer, plus an IRQ |
+| Mouse | `ps2_mouse` | Accumulated signed 16-bit X/Y deltas (cleared on read), wheel and buttons |
+
+---
+
+## 9. Save Data
+
+The core mounts a `.sav` file through the `hps_io` SD interface, as console cores do for battery-backed saves. The file is loaded into Save RAM at boot and written back when the user chooses **Save** in the OSD, or automatically when the OSD opens *(TBD, matching common MiSTer convention)*. Programs see Save RAM as ordinary banked memory (pages $8100+).
+
+---
+
+## 10. I/O Page Map ($FE00-$FEFF)
+
+These are the registers; their bit-level layout will be documented in `docs/IO.md` as each block is implemented.
+
+| Range | Block |
+|-------|-------|
+| $FE00-$FE0F | MMU: 8 × 16-bit slot page registers |
+| $FE10-$FE1F | System: core ID/version, IRQ status/enable, NMI source, frame counter, random-number source |
+| $FE20-$FE3F | DMA |
+| $FE40-$FE7F | VDP: mode, layer configs, scrolls, raster line, status |
+| $FE80-$FEBF | APU: PSG and PCM use indexed register access (voice select + data); FM uses the jt51 address/data pair |
+| $FEC0-$FEDF | Input: controllers, analog, keyboard FIFO, mouse |
+| $FEE0-$FEFF | Reserved / debug (for example, a write port that shows a byte in the OSD status) |
+
+**Interrupts:** IRQ is the OR of the enabled sources (frame, raster, DMA done, PCM end, keyboard, timer). NMI is reserved for a programmable timer or left unused *(TBD)*.
+
+---
+
+## 11. Repository Layout (Planned)
+
+```
+misterocket/
+├── MiSTeRocket.sv          emu top level (CONF_STR, hps_io, PLL, glue)
+├── MiSTeRocket.qpf/.qsf    Quartus project (Quartus Prime Lite 17.0.x, the MiSTer standard)
+├── files.qip
+├── sys/                    MiSTer framework, copied unmodified from Template_MiSTer
+├── rtl/
+│   ├── rocket88/           CPU (git submodule of SlithyMatt/rocket88)
+│   ├── bus.sv              MMU, address decode, CPU step-enable/stall logic
+│   ├── sdram.sv            SDRAM controller + arbiter
+│   ├── vdp/                Video
+│   ├── apu/                Audio (PSG, PCM, jt51)
+│   ├── dma.sv
+│   └── input.sv
+├── sim/                    Icarus testbenches and an SDRAM model
+├── sdk/                    r88asm include files (register names) and example programs
+├── docs/                   This document and IO.md
+└── releases/               Built .rbf files
+```
+
+---
+
+## 12. Development Phases
+
+1. **Bring-up:** the Template_MiSTer skeleton, the CPU with the MMU over SDRAM, the program loader, the I/O page, a minimal 320×240 bitmap layer, the frame IRQ, and the joystick and keyboard. Milestone: a hand-assembled `.R88` program draws to the screen and reads input on real hardware.
+2. **VDP:** tile layers, scrolling, sprites, palette, the raster IRQ, high-res mode.
+3. **APU:** PSG, then PCM streaming, then jt51 FM, then the mixer.
+4. **DMA and Save RAM.**
+5. **SDK:** a register include file for `r88asm`, example games, and ideally a software emulator for fast iteration.
+6. **Stretch goals:** DDR3 bulk storage, a second DMA channel, and a sprite multiplexer.
+
+---
+
+## 13. Decisions
+
+| Topic | Decision |
+|-------|----------|
+| CPU speed | Fixed, with no OSD speed option. The target is 12.5 MHz *(TBD by timing closure)*. |
+| Resolutions | 320×240 (15 kHz) and 640×480 (31 kHz), selected by the program |
+| FM | YM2151-compatible, using jt51 |
+| Program files | `.R88`, raw binary, loaded at physical address 0 and entered at $0000 |
+| CPU interface | `clkEn` + split data bus, changed in the rocket88 repo itself |
+
+## 14. Open Questions
+
+- **Minimum SDRAM:** require 32 MB (standard) and use the larger modules when present?
+- **Saving:** save only from the OSD, or also automatically when the OSD opens?
+- **NMI:** leave it unused, or connect it to a programmable timer?
