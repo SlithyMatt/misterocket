@@ -49,12 +49,12 @@ Everything shown is in the `emu` module. The MiSTer `sys/` framework (from `Temp
 |-------|-----------|----------|
 | `clk_sys` | 100 MHz *(TBD: 96-114 MHz)* | Bus, MMU, VDP, APU, SDRAM controller |
 | SDRAM clock | `clk_sys`, phase-shifted | SDRAM chip |
-| CPU step enable | `clk_sys` / 8 = **12.5 MHz** *(TBD)* | One ROCKET88 microcode step per enable |
+| CPU step enable | at most `clk_sys` / 8 = **12.5 MHz** | One ROCKET88 microcode step per enable |
 | Pixel enable | `clk_sys` / 16 = 6.25 MHz (low-res), / 4 = 25 MHz (high-res) | Video timing |
 
 ROCKET88 runs one microcode step per clock, and a typical instruction takes 2 cycles (4 steps). At 12.5 MHz that is about **3.1 million instructions per second**. Its 16-bit register pairs and DD/EE shadow registers make it roughly comparable to a 6502 at 8-10 MHz for game code.
 
-**Wait states:** ROCKET88 has no READY pin, so the bus stalls the CPU by withholding its step enable. A step never starts until its memory access is complete. Fast resources (I/O, BRAM) never stall. SDRAM stalls only when it collides with a refresh, DMA or audio fetch.
+**Wait states:** ROCKET88 has no READY pin, so the bus stalls the CPU by withholding its step enable. A step never starts until its memory access is complete. An SDRAM access starts as soon as the CPU's outputs have settled (2 clocks into the step), and the CPU takes the read data straight from the SDRAM controller's capture register. SDRAM reads therefore take 10 clocks. All other steps take 8, including SDRAM writes, which are posted. An access that collides with a refresh waits up to 7 more clocks. The phase 1 test program averages **12.0 MHz**.
 
 **Upstream CPU interface (done in the rocket88 repo):** the `Rocket88` module has a `clkEn` input and a split data bus (`dIn`/`dOut`). The core is clocked directly by `clk_sys`, and the bus asserts `clkEn` once per step, so there is no derived clock. The ISA and microcode are unchanged. The microcode dump is identical, and the CPU testbench passes with the clock enable switching.
 
@@ -107,11 +107,11 @@ Mapping VRAM straight into the CPU space lets programs update tiles and maps wit
 ### 4.3 Boot and Program Entry
 
 1. When the user selects a file in the OSD, the core holds the CPU in reset and streams the file into SDRAM, starting at physical address 0, through `ioctl_download`.
-2. When the download finishes, the core resets the page registers, the I/O registers, the VDP, the APU and DMA to the documented defaults. The SDRAM beyond the image is cleared to $00 up to a fixed size *(TBD)*, so every boot starts from the same memory state.
+2. When the download finishes, the core resets the page registers, the I/O registers, the VDP, the APU and DMA to the documented defaults. VRAM is cleared to $00 and the palette is reloaded. **SDRAM beyond the image is not cleared:** clearing 32 MB would take seconds, so a program must initialize any RAM it uses.
 3. The core releases reset. During the CPU's reset-vector fetch, the bus returns **$0000** in place of the bytes at $FFFE-$FFFF. **Execution always begins at CPU address $0000, which is the first byte of the file.**
 4. The program sets up its own stack (`lds`) and writes its IRQ/NMI vectors to $FFFA-$FFFD. That is ordinary RAM in slot 7, so a small program has to write them, and a 64 KB image can simply contain them.
 
-The OSD **Reset** option restarts the CPU at $0000 without reloading the file. **Reload** downloads the file again for a truly clean start.
+The OSD **Reset** option restarts the CPU at $0000 without reloading the file, so data the program changed stays changed. Loading the file again from the OSD gives a clean start.
 
 ### 4.4 Program File Format
 
@@ -232,14 +232,16 @@ misterocket/
 ├── sys/                    MiSTer framework, copied unmodified from Template_MiSTer
 ├── rtl/
 │   ├── rocket88/           CPU (git submodule of SlithyMatt/rocket88)
-│   ├── bus.sv              MMU, address decode, CPU step-enable/stall logic
-│   ├── sdram.sv            SDRAM controller + arbiter
-│   ├── vdp/                Video
-│   ├── apu/                Audio (PSG, PCM, jt51)
-│   ├── dma.sv
-│   └── input.sv
-├── sim/                    Icarus testbenches and an SDRAM model
-├── sdk/                    r88asm include files (register names) and example programs
+│   ├── mr_core.sv          CPU bus, MMU, loader, boot, system registers
+│   ├── mr_sdram.sv         SDRAM controller
+│   ├── mr_vdp.sv           Video
+│   ├── mr_input.sv         Controllers and keyboard
+│   ├── apu/                Audio (PSG, PCM, jt51; phase 3)
+│   └── mr_dma.sv           (phase 4)
+├── sim/                    Icarus testbenches, shared harness and an SDRAM model
+├── sdk/                    r88asm definitions (misterocket.inc) and the 8x8 font
+├── demo/                   Hello, World! smoke test (source and prebuilt .R88)
+├── tools/                  Generators (the font)
 ├── docs/                   This document and IO.md
 └── releases/               Built .rbf files
 ```
@@ -261,7 +263,7 @@ misterocket/
 
 | Topic | Decision |
 |-------|----------|
-| CPU speed | Fixed, with no OSD speed option. The target is 12.5 MHz *(TBD by timing closure)*. |
+| CPU speed | Fixed, with no OSD speed option. At most 12.5 MHz, with SDRAM wait states (see section 3). |
 | Resolutions | 320×240 (15 kHz) and 640×480 (31 kHz), selected by the program |
 | FM | YM2151-compatible, using jt51 |
 | Program files | `.R88`, raw binary, loaded at physical address 0 and entered at $0000 |

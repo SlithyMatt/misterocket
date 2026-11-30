@@ -1,0 +1,28 @@
+derive_pll_clocks
+derive_clock_uncertainty
+
+# core specific constraints
+
+# The ROCKET88 CPU runs on clk_sys with a clock enable (cpu_en) that is high
+# at most once every 8 clocks, and the bus gives its inputs and outputs fixed
+# settling times (see rtl/mr_core.sv):
+#   - inside the CPU: 8 clocks between enabled edges
+#   - CPU outputs (address, read, write, data) -> the latched request, the
+#     SDRAM controller (accesses start from the CPU's outputs) and the
+#     loader's registers (which yield to a CPU access): 2 clocks
+#   - read data (rdata, or the SDRAM controller's capture register selected
+#     by din_sd), reset and IRQ -> CPU: 2 clocks
+# cpu_en itself is an ordinary single-clock path.
+
+set cpu_regs [get_registers {*|mr_core:core|Rocket88:cpu|*}]
+set cpu_dest [get_registers {*|mr_core:core|rq_* *|mr_core:core|ld_* *|mr_sdram:sdram|*}]
+set cpu_src  [get_registers {*|mr_core:core|rdata* *|mr_core:core|din_sd *|mr_core:core|cpu_reset_n *|mr_core:core|cpu_irq_n *|mr_sdram:sdram|dq_in* *|mr_sdram:sdram|rd_hi}]
+
+set_multicycle_path -from $cpu_regs -to $cpu_regs -setup -end 8
+set_multicycle_path -from $cpu_regs -to $cpu_regs -hold -end 7
+
+set_multicycle_path -from $cpu_regs -to $cpu_dest -setup -end 2
+set_multicycle_path -from $cpu_regs -to $cpu_dest -hold -end 1
+
+set_multicycle_path -from $cpu_src -to $cpu_regs -setup -end 2
+set_multicycle_path -from $cpu_src -to $cpu_regs -hold -end 1

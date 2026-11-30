@@ -13,3 +13,38 @@ The ROCKET88 CPU is included as a git submodule in `rtl/rocket88`. Clone with:
 git clone --recursive https://github.com/SlithyMatt/misterocket.git
 ```
 or, in an existing clone, run `git submodule update --init`.
+
+## Status
+Phase 1 (bring-up) is implemented and passes simulation; it has not yet been built or run on hardware. The CPU, the 8-slot MMU over 32 MB SDRAM, the program loader, a 320×240 8 bpp bitmap with a 256-color palette, frame interrupts, 6 controllers and the keyboard all work. [docs/IO.md](docs/IO.md) is the programmer's reference for what exists now.
+
+## Building
+Open `MiSTeRocket.qpf` in Quartus Prime 17.0.x (the MiSTer standard) and compile. The output is `output_files/MiSTeRocket.rbf`; copy it to the MiSTer's SD card, and put `.R88` programs in `games/MiSTeRocket`.
+
+`sys/` is the MiSTer framework from [Template_MiSTer](https://github.com/MiSTer-devel/Template_MiSTer) (commit d6324f2), unmodified.
+
+## Writing Programs
+Assemble with `r88asm` from the ROCKET88 repository (in `rtl/rocket88/tools/r88asm`; `make` builds it). Pass the hardware definitions first, and any library files such as the font after your program:
+```
+r88asm -o game.R88 sdk/misterocket.inc game.asm sdk/font8x8.asm
+```
+Start the program with `.org $0000`.
+
+## Hello, World! Demo
+[demo/hello.asm](demo/hello.asm) is a smoke test for a new build. It shows "Hello, World!" with its color cycling. Each new button press on any controller, or key press on the keyboard, changes the background color. A prebuilt copy is in [demo/hello.R88](demo/hello.R88). In `sim`, `make demo` rebuilds it.
+
+To try it on a MiSTer:
+1. Copy `output_files/MiSTeRocket.rbf` to `_Console` on the SD card, renamed with the build date, as in `MiSTeRocket_20261130.rbf`.
+2. Copy `demo/hello.R88` to `games/MiSTeRocket`.
+3. Load the core, open the OSD (F12), choose **Load Program** and pick `hello.R88`.
+
+## Simulation
+With Icarus Verilog installed:
+```
+cd sim
+make
+```
+This builds the assembler and runs both testbenches, which share [sim/harness.sv](sim/harness.sv): the core with a timing-checking SDRAM model, the MiSTer download interface, frame capture and a CPU timing monitor.
+* `make core` runs [sim/tb_core.sv](sim/tb_core.sv), which runs [sim/test_prog.asm](sim/test_prog.asm) and checks memory mapping, readback, interrupts, input, every pixel of a frame (saved as `sim/frame.ppm`) and reset. It takes about a minute.
+* `make hello` runs [sim/tb_hello.sv](sim/tb_hello.sv), which loads the assembled `hello.R88` and checks every pixel of its picture (saved as `sim/hello.ppm`), the color cycling, and the response to a button, a key press, a key release and an extended key. It takes several minutes.
+
+Both also check that every CPU step is at least 8 clocks, that the CPU's inputs are stable for 2 clocks before each step (what the timing constraints in `MiSTeRocket.sdc` assume), and that the SDRAM protocol and timing are correct.

@@ -1,0 +1,47 @@
+# MiSTeRocket simulation (Icarus Verilog)
+#
+#   make          run both testbenches
+#   make core     tb_core: the core test program (sim/test_prog.asm)
+#   make hello    tb_hello: the Hello, World! demo (demo/hello.asm)
+#   make demo     assemble demo/hello.asm and update the prebuilt demo/hello.R88
+#   make clean
+
+R88 := ../rtl/rocket88
+R88ASM := build/r88asm
+CPU := $(R88)/verilog/Rocket88.v $(wildcard $(R88)/verilog/r88_*.v)
+RTL := ../rtl/mr_core.sv ../rtl/mr_vdp.sv ../rtl/mr_input.sv ../rtl/mr_sdram.sv
+HARNESS := harness.sv sdram_model.sv
+INC := ../sdk/misterocket.inc
+
+.PHONY: all core hello demo clean
+all: core hello
+
+core: build/tb_core.vvp test_prog.mem
+	vvp -n build/tb_core.vvp
+
+hello: build/tb_hello.vvp build/hello.R88
+	vvp -n build/tb_hello.vvp
+
+demo: build/hello.R88
+	cp build/hello.R88 ../demo/hello.R88
+
+$(R88ASM): $(R88)/tools/r88asm/r88asm.c
+	mkdir -p build
+	cc -std=c99 -O2 -o $@ $<
+
+test_prog.mem: test_prog.asm $(INC) $(R88ASM)
+	$(R88ASM) -f mem -o $@ -l build/test_prog.lst $(INC) test_prog.asm
+
+build/hello.R88: ../demo/hello.asm ../sdk/font8x8.asm $(INC) $(R88ASM)
+	$(R88ASM) -o $@ -l build/hello.lst $(INC) ../demo/hello.asm ../sdk/font8x8.asm
+
+build/tb_core.vvp: tb_core.sv $(HARNESS) $(RTL) $(CPU)
+	mkdir -p build
+	iverilog -g2012 -DSIMULATION -s tb_core -o $@ tb_core.sv $(HARNESS) $(RTL) $(CPU)
+
+build/tb_hello.vvp: tb_hello.sv $(HARNESS) $(RTL) $(CPU)
+	mkdir -p build
+	iverilog -g2012 -DSIMULATION -s tb_hello -o $@ tb_hello.sv $(HARNESS) $(RTL) $(CPU)
+
+clean:
+	rm -rf build test_prog.mem frame.ppm hello.ppm
