@@ -50,6 +50,7 @@ assign BUTTONS = 0;
 //////////////////////////////////////////////////////////////////
 
 wire         clk_sys;			// 100 MHz
+wire         clk_vid;			// 50 MHz, from the same PLL and in phase with clk_sys
 wire [127:0] status;
 
 wire [1:0] ar = status[122:121];
@@ -133,6 +134,7 @@ pll pll
 	.refclk(CLK_50M),
 	.rst(1'b0),
 	.outclk_0(clk_sys),
+	.outclk_1(clk_vid),
 	.locked(pll_locked)
 );
 
@@ -213,26 +215,56 @@ wire [2:0] scale = status[5:3];
 wire [2:0] sl = scale ? scale - 1'd1 : 3'd0;
 assign VGA_SL = sl[1:0];
 
-assign CLK_VIDEO = clk_sys;
+// The video path (video_mixer, the scandoubler and Hq2x) runs on clk_vid, at
+// half the system clock: Hq2x can't meet timing at 100 MHz. The VDP's outputs
+// change at the end of the clock where its ce_pix is high and then hold for 16
+// system clocks (8 video clocks). vid_strobe is high for the 2 system clocks
+// after that change, so exactly one clk_vid edge sees it, whichever system
+// edge clk_vid's edges line up with; that edge takes the pixel into the video
+// domain and raises ce_vid for one video clock. Both clocks come from one PLL,
+// so these crossings are timed like any other path.
+assign CLK_VIDEO = clk_vid;
+
+reg  ce_pix_d = 1'b0, vid_strobe = 1'b0;
+always @(posedge clk_sys) begin
+	ce_pix_d   <= ce_pix;
+	vid_strobe <= ce_pix | ce_pix_d;
+end
+
+reg        ce_vid = 1'b0;
+reg  [7:0] R_v = 8'd0, G_v = 8'd0, B_v = 8'd0;
+reg        HSync_v = 1'b0, VSync_v = 1'b0, HBlank_v = 1'b1, VBlank_v = 1'b1;
+always @(posedge clk_vid) begin
+	ce_vid <= vid_strobe;
+	if (vid_strobe) begin
+		R_v <= R;
+		G_v <= G;
+		B_v <= B;
+		HSync_v <= HSync;
+		VSync_v <= VSync;
+		HBlank_v <= HBlank;
+		VBlank_v <= VBlank;
+	end
+end
 
 video_mixer #(.LINE_LENGTH(320), .GAMMA(1)) video_mixer
 (
 	.CLK_VIDEO(CLK_VIDEO),
 	.CE_PIXEL(CE_PIXEL),
-	.ce_pix(ce_pix),
+	.ce_pix(ce_vid),
 
 	.scandoubler(scale || forced_scandoubler),
 	.hq2x(scale == 1),
 	.gamma_bus(gamma_bus),
 
-	.R(R),
-	.G(G),
-	.B(B),
+	.R(R_v),
+	.G(G_v),
+	.B(B_v),
 
-	.HSync(HSync),
-	.VSync(VSync),
-	.HBlank(HBlank),
-	.VBlank(VBlank),
+	.HSync(HSync_v),
+	.VSync(VSync_v),
+	.HBlank(HBlank_v),
+	.VBlank(VBlank_v),
 
 	.HDMI_FREEZE(1'b0),
 	.freeze_sync(),
