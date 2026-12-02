@@ -240,7 +240,7 @@ misterocket/
 │   └── mr_dma.sv           (phase 4)
 ├── sim/                    Icarus testbenches, shared harness and an SDRAM model
 ├── sdk/                    r88asm definitions (misterocket.inc) and the 8x8 font
-├── demo/                   Hello, World! smoke test (source and prebuilt .R88)
+├── demo/                   Hello, World! smoke test (source; the .R88 is in each release)
 ├── tools/                  Generators (the font)
 ├── docs/                   This document and IO.md
 └── releases/               Built .rbf files

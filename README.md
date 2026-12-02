@@ -30,11 +30,15 @@ r88asm -o game.R88 sdk/misterocket.inc game.asm sdk/font8x8.asm
 Start the program with `.org $0000`.
 
 ## Hello, World! Demo
-[demo/hello.asm](demo/hello.asm) is a smoke test for a new build. It shows "Hello, World!" with its color cycling. Each new button press on any controller, or key press on the keyboard, changes the background color. A prebuilt copy is in [demo/hello.R88](demo/hello.R88). In `sim`, `make demo` rebuilds it.
+[demo/hello.asm](demo/hello.asm) is a smoke test for a new build. It shows "Hello, World!" with its color cycling. Each new button press on any controller, or key press on the keyboard, changes the background color. A prebuilt `hello.R88` is attached to each [GitHub release](https://github.com/SlithyMatt/misterocket/releases); `.R88` binaries are not kept in the repository. To build it yourself, from the repository root:
+```
+r88asm -o demo/hello.R88 sdk/misterocket.inc demo/hello.asm sdk/font8x8.asm
+```
+or, in `sim`, run `make demo`.
 
 To try it on a MiSTer:
 1. Copy `output_files/MiSTeRocket.rbf` to `_Console` on the SD card, renamed with the build date, as in `MiSTeRocket_20261130.rbf`.
-2. Copy `demo/hello.R88` to `games/MiSTeRocket`.
+2. Copy `hello.R88` (from a release, or built as above) to `games/MiSTeRocket`.
 3. Load the core, open the OSD (F12), choose **Load Program** and pick `hello.R88`.
 
 ## Simulation

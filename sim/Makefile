@@ -3,7 +3,7 @@
 #   make          run both testbenches
 #   make core     tb_core: the core test program (sim/test_prog.asm)
 #   make hello    tb_hello: the Hello, World! demo (demo/hello.asm)
-#   make demo     assemble demo/hello.asm and update the prebuilt demo/hello.R88
+#   make demo     assemble demo/hello.asm into demo/hello.R88 (not tracked in git)
 #   make clean
 
 R88 := ../rtl/rocket88
