@@ -12,9 +12,12 @@
 //   cnt 1 -> 2   the request (address, read, write, data) is latched, and an
 //                SDRAM access starts if the controller is free; the CPU's
 //                outputs have had 2 clocks to settle
-//   cnt 2 -> 3   dispatch: I/O and VRAM accesses happen, I/O read data is
-//                latched, a queued SDRAM access waits for the controller
-//   ...          read data arrives
+//   cnt 2 -> 3   dispatch: I/O accesses happen and I/O read data is latched,
+//                a VDP request is registered, a queued SDRAM access waits for
+//                the controller
+//   cnt 3 -> 4   the registered VDP request reaches VRAM or the palette
+//   cnt 5        VDP read data is latched
+//   ...          SDRAM read data arrives
 //   >= 7         cpu_en rises once the data is in (and has been stable for at
 //                least one clock)
 // A step is 8 clocks (12.5 MHz) for I/O, VRAM, SDRAM writes and steps with no
@@ -218,9 +221,22 @@ assign sd_wdata = cpu_sd_direct ? cpu_dout : (sd_queued ? rq_wd : ld_data);
 // (A write started directly is posted: its step does not wait for it.)
 wire sd_step_done = sd_done && rq_acc_wait && sd_wait;
 
-// VDP memory requests
+// VDP memory requests. The request is decoded at dispatch and registered, so
+// the VDP sees it one clock later: the page lookup and region decode then
+// don't share a clock with the VRAM's write-enable decode.
 wire        vdp_req = act && (rq_vram || rq_palp);
 wire  [7:0] vdp_mem_rdata;
+reg         vq_req = 1'b0, vq_pal = 1'b0, vq_we = 1'b0;
+reg  [16:0] vq_addr = 17'd0;
+reg   [7:0] vq_wd = 8'h00;
+
+always @(posedge clk) begin
+	vq_req  <= vdp_req;
+	vq_pal  <= rq_palp;
+	vq_addr <= rq_vdp_addr;
+	vq_we   <= rq_wr;
+	vq_wd   <= rq_wd;
+end
 
 always @(posedge clk) begin
 	cpu_en <= 1'b0;
@@ -272,7 +288,7 @@ always @(posedge clk) begin
 	if (sd_queued_go) sd_queued <= 1'b0;
 	if (sd_step_done) sd_wait <= 1'b0;
 
-	if (vdp_wait && cnt == 4'd4) begin
+	if (vdp_wait && cnt == 4'd5) begin
 		if (rq_rd) rdata <= vdp_mem_rdata;
 		vdp_wait <= 1'b0;
 		data_ok <= 1'b1;
@@ -388,11 +404,11 @@ mr_vdp vdp (
 	.init(vdp_init),
 	.init_busy(vdp_init_busy),
 
-	.mem_req(vdp_req),
-	.mem_pal(rq_palp),
-	.mem_addr(rq_vdp_addr),
-	.mem_we(rq_wr),
-	.mem_wdata(rq_wd),
+	.mem_req(vq_req),
+	.mem_pal(vq_pal),
+	.mem_addr(vq_addr),
+	.mem_we(vq_we),
+	.mem_wdata(vq_wd),
 	.mem_rdata(vdp_mem_rdata),
 
 	.reg_addr(rq_a[5:0]),

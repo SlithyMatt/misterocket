@@ -12,6 +12,12 @@ derive_clock_uncertainty
 #     loader's registers (which yield to a CPU access): 2 clocks
 #   - read data (rdata, or the SDRAM controller's capture register selected
 #     by din_sd), reset and IRQ -> CPU: 2 clocks
+#   - the same sources -> through the CPU's combinational logic (its internal
+#     data bus passes dIn to dOut) -> the CPU output destinations: 2 clocks.
+#     Those destinations only take CPU outputs at cnt 1, and every source
+#     last changed at least 4 clocks before that (rdata and din_sd at cnt 2
+#     or 5 of the previous step, the SDRAM read data when that step's read
+#     completed, before cpu_en).
 # cpu_en itself is an ordinary single-clock path.
 
 set cpu_regs [get_registers {*|mr_core:core|Rocket88:cpu|*}]
@@ -26,3 +32,6 @@ set_multicycle_path -from $cpu_regs -to $cpu_dest -hold -end 1
 
 set_multicycle_path -from $cpu_src -to $cpu_regs -setup -end 2
 set_multicycle_path -from $cpu_src -to $cpu_regs -hold -end 1
+
+set_multicycle_path -from $cpu_src -to $cpu_dest -setup -end 2
+set_multicycle_path -from $cpu_src -to $cpu_dest -hold -end 1
