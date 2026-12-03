@@ -15,7 +15,7 @@ git clone --recursive https://github.com/SlithyMatt/misterocket.git
 or, in an existing clone, run `git submodule update --init`.
 
 ## Status
-Phase 1 (bring-up) is complete and runs on hardware. The CPU, the 8-slot MMU over 32 MB SDRAM, the program loader, frame interrupts, 6 controllers and the keyboard all work. Phase 2 (video) is in progress: three tile/bitmap layers with scrolling and line scroll tables, 128 sprites, the 640×480 mode and the raster interrupt are implemented and pass simulation, but have not yet been tried on hardware. [docs/IO.md](docs/IO.md) is the programmer's reference for what exists now.
+Phase 1 (bring-up) is complete and runs on hardware. The CPU, the 8-slot MMU over 32 MB SDRAM, the program loader, frame interrupts, 6 controllers and the keyboard all work. Phase 2 (video) is complete and runs on hardware: three tile/bitmap layers with scrolling and line scroll tables, 128 sprites, the 640×480 mode and the raster interrupt. Phase 3 (audio) is next. [docs/IO.md](docs/IO.md) is the programmer's reference for what exists now.
 
 ## Building
 Open `MiSTeRocket.qpf` in Quartus Prime 17.0.x (the MiSTer standard) and compile. The output is `output_files/MiSTeRocket.rbf`, and after each successful compile [rbf_date.tcl](rbf_date.tcl) also copies it to `output_files/MiSTeRocket_YYYYMMDD.rbf`, the dated name MiSTer expects. Copy the dated file to `_Console` on the MiSTer's SD card, and put `.R88` programs in `games/MiSTeRocket`.
