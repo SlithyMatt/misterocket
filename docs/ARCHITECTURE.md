@@ -199,7 +199,16 @@ It runs in the background, so the CPU keeps running and loses only an occasional
 
 ## 9. Save Data
 
-The core mounts a `.sav` file through the `hps_io` SD interface, as console cores do for battery-backed saves. The file is loaded into Save RAM at boot and written back when the user chooses **Save** in the OSD, or automatically when the OSD opens *(TBD, matching common MiSTer convention)*. Programs see Save RAM as ordinary banked memory (pages $8100+).
+Saving works like the SNES core's battery-backed saves:
+
+- Each program has its own save file, `saves/MiSTeRocket/<program name>.sav` on the SD card. It is mounted through the `hps_io` SD interface when the program is loaded, and created when it is first written.
+- After a download, the core loads the save file into Save RAM before releasing the CPU, so a program sees its saved data from its first instruction. With no save file, Save RAM starts cleared to $00.
+- Programs see Save RAM as ordinary banked memory (pages $8100+).
+- Save RAM only reaches the SD card when the core writes it back. The OSD has:
+  - **Load Backup RAM:** reload Save RAM from the file, discarding unsaved changes.
+  - **Save Backup RAM:** write Save RAM to the file now.
+  - **Autosave** (Off/On, default Off, as in the SNES core): when On, the core writes Save RAM to the file each time the OSD is opened, which is when the user usually leaves or changes the game.
+- The core tracks whether Save RAM has been written since it was last loaded or saved, and both Save Backup RAM and autosave write the file only when it has changed, so opening the OSD doesn't cause needless SD card writes.
 
 ---
 
@@ -269,7 +278,8 @@ misterocket/
 | CPU interface | `clkEn` + split data bus, changed in the rocket88 repo itself |
 | SDRAM | 32 MB, the standard module, and capped there: larger modules work, but only their first 32 MB is used |
 | NMI | Driven only by an optional programmable interval timer, which is stopped after reset |
+| Saving | Like the SNES core: a `.sav` per program, loaded with it; **Load/Save Backup RAM** in the OSD and an **Autosave** option (default Off) that saves when the OSD opens, only if Save RAM changed |
 
 ## 14. Open Questions
 
-- **Saving:** Save RAM lives in the core and only reaches the `.sav` file on the SD card when the core writes it back. Should that happen only when the user picks a **Save** item in the OSD, or also automatically each time the OSD is opened (the "autosave" option many MiSTer console cores offer)?
+None at the moment.
