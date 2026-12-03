@@ -70,7 +70,8 @@ module mr_core (
 	output            HSync, VSync, HBlank, VBlank,
 
 	output reg        loaded = 1'b0,		// a program is in memory
-	output            running				// the CPU is running it
+	output            running,			// the CPU is running it
+	output            hires					// the video is 640x480 (31 kHz)
 );
 
 // ---------------------------------------------------------------------------
@@ -480,6 +481,7 @@ mr_vdp vdp (
 
 	.vblank_irq(vblank_irq),
 	.raster_irq(raster_irq),
+	.hires(hires),
 
 	.ce_pix(ce_pix),
 	.R(R), .G(G), .B(B),

@@ -15,7 +15,7 @@ git clone --recursive https://github.com/SlithyMatt/misterocket.git
 or, in an existing clone, run `git submodule update --init`.
 
 ## Status
-Phase 1 (bring-up) is complete and runs on hardware. The CPU, the 8-slot MMU over 32 MB SDRAM, the program loader, a 320×240 8 bpp bitmap with a 256-color palette, frame interrupts, 6 controllers and the keyboard all work. [docs/IO.md](docs/IO.md) is the programmer's reference for what exists now.
+Phase 1 (bring-up) is complete and runs on hardware. The CPU, the 8-slot MMU over 32 MB SDRAM, the program loader, frame interrupts, 6 controllers and the keyboard all work. Phase 2 (video) is in progress: three tile/bitmap layers with scrolling and line scroll tables, 128 sprites, the 640×480 mode and the raster interrupt are implemented and pass simulation, but have not yet been tried on hardware. [docs/IO.md](docs/IO.md) is the programmer's reference for what exists now.
 
 ## Building
 Open `MiSTeRocket.qpf` in Quartus Prime 17.0.x (the MiSTer standard) and compile. The output is `output_files/MiSTeRocket.rbf`, and after each successful compile [rbf_date.tcl](rbf_date.tcl) also copies it to `output_files/MiSTeRocket_YYYYMMDD.rbf`, the dated name MiSTer expects. Copy the dated file to `_Console` on the MiSTer's SD card, and put `.R88` programs in `games/MiSTeRocket`.
@@ -74,5 +74,6 @@ This builds the assembler and runs both testbenches, which share [sim/harness.sv
 
 * `make bringup` runs [sim/tb_bringup.sv](sim/tb_bringup.sv), which loads the bring-up test and checks that it reaches green, and that a button press shows white.
 * `make top` runs [sim/tb_top.sv](sim/tb_top.sv), which runs the whole `emu` module from power-on with no program, and checks the picture at the video outputs and the SDRAM self-test. The framework's `hps_io` and `video_mixer` are replaced by simple stand-ins ([sim/top_stubs.sv](sim/top_stubs.sv)), and the PLL by [sim/pll_sim.v](sim/pll_sim.v). It has been run in ModelSim, not yet in Icarus Verilog.
+* `make vdp` runs [sim/tb_vdp.sv](sim/tb_vdp.sv), which runs the VDP on its own with random VRAM, palette and sprite contents, and checks every pixel of frames in both video modes against a reference model: tile layers in each depth, tile size and map size, with scrolling and line scroll tables; bitmaps; sprites of each size, depth, flip and priority, including the 64-sprite limit; and the sprite overflow and collision flags. It has been run in ModelSim.
 
 `make core` and `make hello` also check that every CPU step is at least 8 clocks, that the CPU's inputs are stable for 3 clocks before each step (what the timing constraints in `MiSTeRocket.sdc` assume), and that the SDRAM protocol and timing are correct.

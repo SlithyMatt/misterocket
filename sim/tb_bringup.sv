@@ -39,7 +39,7 @@ initial begin
 
 	$display("--- checks before the interrupts");
 	h.wait_frames(1);
-	h.check("bitmap off", h.dut.vdp.bmp_on, 0);
+	h.check("layer 0 off", h.dut.vdp.ctrl[0], 0);
 	h.check("cyan: data reads, SDRAM write, call", backdrop, CYAN);
 
 	$display("--- 30 frame interrupts");

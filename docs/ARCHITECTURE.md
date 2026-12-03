@@ -138,16 +138,17 @@ Programs select the mode with a register. The OSD offers the standard MiSTer opt
 Layers are drawn back to front: **backdrop color → Layer 0 → Layer 1 → Layer 2**, with sprites placed between layers by a per-sprite priority.
 
 - **Layers 0-2: tile or bitmap layers**, each configured independently:
-  - Tile mode: 8×8 or 16×16 tiles in 2/4/8 bpp, with map sizes from 32×32 to 128×128. Each map entry is 16 bits: a 10-bit tile index, H/V flip, a 4-bit palette offset and a priority bit.
-  - Bitmap mode: 320 or 640 pixels wide, 2/4/8 bpp, with any VRAM base address.
-  - Independent X/Y scroll for each layer.
+  - Tile mode: 8×8 or 16×16 tiles in 1/2/4/8 bpp, with map sizes from 32×32 to 128×128. Each map entry is 16 bits: a 10-bit tile index, H/V flip and a 4-bit palette offset. (A per-tile priority bit would make 17 bits; the per-sprite priority covers its main use.)
+  - Bitmap mode: as wide as the screen (320 or 640 pixels), 1/2/4/8 bpp, at any VRAM address that is a multiple of 4.
+  - Independent X/Y scroll for each tile layer.
 - **Per-line effects:** an optional line-scroll table in VRAM gives each layer an X scroll for every scanline (parallax, wobble). A raster IRQ at any line handles everything else.
 - **Budget check:** a 320×240 8 bpp bitmap is 75 KB, which fits in 128 KB VRAM with room for tiles. A full 640×480 bitmap does not fit at 8 bpp, so high-res is meant mainly for tile layers or a 2 bpp bitmap.
 
 ### 5.3 Sprites
 
 - 128 sprites, each 8/16/32/64 pixels wide and high, in 4 or 8 bpp, with H/V flip, a palette offset and a priority (behind L0 / between L0-L1 / between L1-L2 / in front).
-- Up to 64 sprites and 512 sprite pixels per scanline *(TBD by line-buffer timing)*. Overflow and collision status bits are provided.
+- Up to 64 sprites per scanline. Sprites are drawn in the line time the layers leave: in high-res with three layers, about 50 8×8 sprites or 500 pixels of larger sprites; low-res has more than twice that. Overflow and collision status bits are provided.
+- The VDP draws each line into a line buffer during the line before it (layers, then sprites, at one pixel per clock), and merges the layer and sprite buffers by priority as the line is shown. [docs/IO.md](IO.md) has the register-level details.
 
 ### 5.4 Palette
 

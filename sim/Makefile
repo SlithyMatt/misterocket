@@ -6,17 +6,19 @@
 #   make bringup  tb_bringup: the bring-up test (demo/bringup.asm)
 #   make top      tb_top: the whole emu module from power-on (video output,
 #                 SDRAM self-test), with stand-ins for hps_io and video_mixer
+#   make vdp      tb_vdp: the VDP alone, every pixel of frames in both modes
+#                 against a reference model (tiles, bitmaps, sprites)
 #   make demo     assemble demo/hello.asm into demo/hello.R88 (not tracked in git)
 #   make clean
 
 R88 := ../rtl/rocket88
 R88ASM := build/r88asm
 CPU := $(R88)/verilog/Rocket88.v $(wildcard $(R88)/verilog/r88_*.v)
-RTL := ../rtl/mr_core.sv ../rtl/mr_vdp.sv ../rtl/mr_input.sv ../rtl/mr_sdram.sv
+RTL := ../rtl/mr_core.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv ../rtl/mr_input.sv ../rtl/mr_sdram.sv
 HARNESS := harness.sv sdram_model.sv
 INC := ../sdk/misterocket.inc
 
-.PHONY: all core hello bringup top demo clean
+.PHONY: all core hello bringup top vdp demo clean
 all: core hello
 
 core: build/tb_core.vvp test_prog.mem
@@ -47,6 +49,13 @@ bringup: build/tb_bringup.vvp build/bringup.R88
 
 top: build/tb_top.vvp
 	vvp -n build/tb_top.vvp
+
+vdp: build/tb_vdp.vvp
+	vvp -n build/tb_vdp.vvp
+
+build/tb_vdp.vvp: tb_vdp.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv
+	mkdir -p build
+	iverilog -g2012 -s tb_vdp -o $@ tb_vdp.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv
 
 build/tb_top.vvp: tb_top.sv pll_sim.v top_stubs.sv sdram_model.sv ../MiSTeRocket.sv $(RTL) $(CPU)
 	mkdir -p build

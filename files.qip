@@ -4,6 +4,7 @@ set_global_assignment -name VERILOG_FILE rtl/rocket88/verilog/r88_regblock.v
 set_global_assignment -name VERILOG_FILE rtl/rocket88/verilog/r88_alu.v
 set_global_assignment -name VERILOG_FILE rtl/rocket88/verilog/r88_decoder.v
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/mr_sdram.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/mr_tdpram.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/mr_vdp.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/mr_input.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/mr_core.sv

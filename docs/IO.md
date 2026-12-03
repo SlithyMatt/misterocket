@@ -7,7 +7,7 @@ A program is a raw binary with the extension `.R88`, loaded from the OSD with **
 
 When the download finishes, the core:
 1. sets every register below to its reset value;
-2. clears VRAM to $00 and loads the default palette (about 1.3 ms);
+2. clears VRAM and the sprite table to $00 and loads the default palette (about 0.3 ms);
 3. starts the CPU at **$0000**, the first byte of the file.
 
 The CPU's reset-vector fetch is answered by the hardware, so the file needs no vectors. The program must set its own stack pointer (`lds`). It must also write its IRQ vector to $FFFA-$FFFB before enabling interrupts. That address is ordinary RAM in slot 7.
@@ -37,7 +37,7 @@ At reset, the first 64 KB of SDRAM (and of the file) therefore appears flat.
 |------|----------|
 | $0000-$0FFF | SDRAM: page *n* is SDRAM bytes *n* × $2000 to *n* × $2000 + $1FFF |
 | $8000-$800F | VRAM: page $8000 + *n* is VRAM bytes *n* × $2000 to *n* × $2000 + $1FFF |
-| $8200 | VDP tables: $000-$3FF reserved for sprites (reads 0), $400-$7FF palette. Mirrored every 2 KB across the slot. |
+| $8200 | VDP tables: $000-$3FF sprite table, $400-$7FF palette. Mirrored every 2 KB across the slot. |
 | anything else | Open bus: reads $FF, writes are ignored |
 
 ### Palette
@@ -49,9 +49,62 @@ The default palette is RGB 3-3-2. Index bits 7-5 are red, bits 4-2 green and bit
 The CPU runs at up to 12.5 MHz (8 clocks of 100 MHz per microcode step). Steps that read SDRAM take 10 clocks. All other steps take 8, including SDRAM writes, which complete in the background. About once every 7.5 µs an SDRAM access waits for a refresh, adding up to 7 clocks. A typical program averages about 12 MHz.
 
 ## Video
-The display is 320×240 at 59.6 Hz, with a 15.6 kHz line rate (240p). The bitmap layer shows 320×240 pixels of 8 bits each from VRAM, 320 bytes per line with no gaps, through the palette. With the bitmap off, the whole picture is the backdrop color.
+There are two modes, both at about 60 Hz. **Low-res** is 320×240 with a 15.7 kHz line rate (240p), the default. **High-res** is 640×480 with a 31.5 kHz line rate (480p). VID_CTRL bit 7 selects the mode, and a change takes effect at the start of the next frame. In low-res there are 262 lines (240 visible); in high-res, 525 (480 visible).
 
-A full frame is 76,800 bytes, so one fits in the 128 KB of VRAM with 54 KB to spare. Two full 8 bpp frames don't fit. VID_BASE can point anywhere in VRAM, and the address wraps at 128 KB. A new value takes effect at the start of the next frame, so changing it during the picture never tears. The planned lower-depth bitmap modes will allow full-screen double buffering.
+The picture is built from back to front:
+1. the backdrop color (VID_BACKDROP), wherever nothing else draws;
+2. layer 0, then layer 1, then layer 2, each drawn over the ones before it where its pixels are not transparent;
+3. up to 128 sprites, each placed behind layer 0, between two layers, or in front of all of them by its priority.
+
+In every layer and sprite, **pixel value 0 is transparent**.
+
+### Layers
+Each layer is either a **tile map** or a **bitmap**, set by its Ln_CTRL register:
+
+| Bits | Meaning |
+|------|---------|
+| 1-0 | Depth: 0 = 1 bpp, 1 = 2 bpp, 2 = 4 bpp, 3 = 8 bpp |
+| 2 | 1 = bitmap, 0 = tile map |
+| 3 | Tile map: 16×16 tiles (0 = 8×8) |
+| 5-4 | Tile map width: 0 = 32, 1 = 64, 2 = 128 tiles |
+| 7-6 | Tile map height: 0 = 32, 1 = 64, 2 = 128 tiles |
+
+At reset, layer 0 is an 8 bpp bitmap at VRAM address 0 and is the only layer on, so a program that just writes 320×240 bytes to VRAM sees them on screen.
+
+**Pixels** are packed with the leftmost pixel in the high bits of each byte. A pixel's palette index is its value at 8 bpp. At lower depths it is the palette offset × 16 + the value, so 1, 2 and 4 bpp graphics choose one of 16 sub-palettes.
+
+**Bitmaps** are as wide as the screen (320 or 640 pixels), with lines stored one after another with no gaps: 40 × bpp bytes per line in low-res, 80 × bpp in high-res. Ln_MAP is the address of the top-left pixel and must be a multiple of 4. It is taken at the start of each frame, so changing it never tears the picture. Bitmaps ignore the scroll registers. Ln_OPT bits 3-0 are the palette offset. A full 8 bpp low-res bitmap is 75 KB; high-res bitmaps fit VRAM at 1 or 2 bpp.
+
+**Tile maps** are arrays of 16-bit entries (low byte first), stored row by row, at Ln_MAP (an even address):
+
+| Bits | Meaning |
+|------|---------|
+| 9-0 | Tile number |
+| 10 | Horizontal flip |
+| 11 | Vertical flip |
+| 15-12 | Palette offset (ignored at 8 bpp) |
+
+Tile *n*'s graphics start at Ln_TILES + *n* × the size of a tile (an 8×8 tile at 4 bpp is 32 bytes, for example), stored row by row. Ln_TILES must be a multiple of 4.
+
+**Scrolling:** Ln_HSCROLL and Ln_VSCROLL give the map pixel shown at the top-left of the screen. The map wraps around at its edges. With Ln_OPT bit 4 set, the layer also reads a **line scroll table** at Ln_LSCROLL (an even address): one 16-bit value per screen line, added to Ln_HSCROLL for that line, for parallax and wave effects.
+
+### Sprites
+The sprite table is 128 entries of 8 bytes, at offset $000-$3FF of page $8200. Sprite *n*'s entry is at offset 8 × *n*:
+
+| Offset | Contents |
+|--------|----------|
+| +0, +1 | X position, 10 bits (low byte first). Positions wrap at 1024, so X = 1020 puts a sprite 4 pixels past the left edge. |
+| +2, +3 | Y position, 10 bits, wrapping the same way |
+| +4, +5 | VRAM address of the graphics ÷ 32, 12 bits |
+| +6 | Bits 1-0 width and 3-2 height: 0 = 8, 1 = 16, 2 = 32, 3 = 64 pixels. Bit 4: 8 bpp (else 4 bpp). Bit 5: horizontal flip. Bit 6: vertical flip. |
+| +7 | Bits 3-0: palette offset (4 bpp). Bits 5-4: priority, 0 = behind layer 0, 1 = between layers 0 and 1, 2 = between layers 1 and 2, 3 = in front. Bit 7: on. |
+
+A sprite's graphics are packed pixels, row by row, with the leftmost pixel in the high bits. Where sprites overlap, the lower-numbered one is shown. The whole table is cleared (all sprites off) when a program starts.
+
+Each line shows at most **64 sprites**, the first 64 in number order that cross it. In high-res with all three layers on, there is time for about 50 8×8 sprites, or about 500 pixels of larger sprites, per line; low-res has more than twice that. If a line has more sprites than fit, the rest are not drawn on that line and VID_STATUS bit 1 is set for the frame. VID_STATUS bit 2 is set if non-transparent pixels of two sprites overlapped anywhere in the frame. Both bits describe the most recent complete frame and are updated at the start of each vertical blank.
+
+### Timing of Changes
+The hardware draws each line during the line before it, taking the registers when it starts, so a register change shows from the second line after the one where it was made. To change something from line *L* on, for a split screen for example, set VID_IRQ_LINE to *L* − 2 and make the change in the raster interrupt handler.
 
 ## I/O Registers
 Unlisted addresses in the I/O page read as 0, and writes to them are ignored.
@@ -81,12 +134,20 @@ The frame counter counts vertical blanks since the program started.
 ### Video
 | Address | Name | R/W | Contents |
 |---------|------|-----|----------|
-| $FE40 | VID_CTRL | R/W | Bit 0: bitmap on (1 at reset) |
-| $FE41 | VID_BACKDROP | R/W | Palette index shown where no layer draws (0 at reset) |
-| $FE42-$FE44 | VID_BASE | R/W | VRAM address of the bitmap's top-left pixel, 17 bits, low byte first. It is taken at the start of each frame. 0 at reset. |
-| $FE45-$FE46 | VID_LINE | R | Current line, 0-261 (0-239 visible) |
-| $FE47 | VID_STATUS | R | Bit 0: in vertical blank (lines 240-261) |
-| $FE48-$FE49 | VID_IRQ_LINE | R/W | Line at whose start the raster interrupt (IRQ_STATUS bit 2) is raised, 0-261, low byte first. 0 at reset. |
+| $FE40 | VID_CTRL | R/W | Bits 0-2: layers 0-2 on. Bit 3: sprites on. Bit 7: 640×480 (from the next frame). $01 at reset. |
+| $FE41 | VID_BACKDROP | R/W | Palette index shown where nothing draws (0 at reset) |
+| $FE45-$FE46 | VID_LINE | R | Current line: 0-261 in low-res, 0-524 in high-res (visible lines first) |
+| $FE47 | VID_STATUS | R | Bit 0: in vertical blank. Bit 1: sprite overflow in the last frame. Bit 2: sprite collision in the last frame. Bit 3: the current frame is 640×480. |
+| $FE48-$FE49 | VID_IRQ_LINE | R/W | Line at whose start the raster interrupt (IRQ_STATUS bit 2) is raised, low byte first. 0 at reset. |
+| $FE50 + $10×*n* | L*n*_CTRL | R/W | Layer *n* mode (see Layers). $07 for layer 0 and $00 for the others at reset. |
+| $FE51 + $10×*n* | L*n*_OPT | R/W | Bits 3-0: bitmap palette offset. Bit 4: line scroll table on. |
+| $FE52 + $10×*n* | L*n*_MAP | R/W | 3 bytes: VRAM address of the tile map or bitmap |
+| $FE55 + $10×*n* | L*n*_TILES | R/W | 3 bytes: VRAM address of the tiles |
+| $FE58 + $10×*n* | L*n*_HSCROLL | R/W | 2 bytes, 12 bits |
+| $FE5A + $10×*n* | L*n*_VSCROLL | R/W | 2 bytes, 12 bits |
+| $FE5C + $10×*n* | L*n*_LSCROLL | R/W | 3 bytes: VRAM address of the line scroll table |
+
+Every register is 0 at reset unless stated. Multi-byte registers are low byte first.
 
 ### Input
 | Address | Name | R/W | Contents |

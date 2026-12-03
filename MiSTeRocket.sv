@@ -149,7 +149,7 @@ wire  [7:0] sd_wdata, sd_rdata;
 
 wire        ce_pix, HSync, VSync, HBlank, VBlank;
 wire  [7:0] R, G, B;
-wire        loaded, running;
+wire        loaded, running, hires;
 
 mr_core core
 (
@@ -181,7 +181,8 @@ mr_core core
 	.HSync(HSync), .VSync(VSync), .HBlank(HBlank), .VBlank(VBlank),
 
 	.loaded(loaded),
-	.running(running)
+	.running(running),
+	.hires(hires)
 );
 
 mr_sdram sdram
@@ -219,7 +220,7 @@ assign VGA_SL = sl[1:0];
 // The video path (video_mixer, the scandoubler and Hq2x) runs on clk_vid, at
 // half the system clock: Hq2x can't meet timing at 100 MHz. The VDP's outputs
 // change at the end of the clock where its ce_pix is high and then hold for 16
-// system clocks (8 video clocks). vid_strobe is high for the 2 system clocks
+// system clocks (8 video clocks) in 320x240, or 4 (2 video clocks) in 640x480. vid_strobe is high for the 2 system clocks
 // after that change, so exactly one clk_vid edge sees it, whichever system
 // edge clk_vid's edges line up with; that edge takes the pixel into the video
 // domain and raises ce_vid for one video clock. Both clocks come from one PLL,
@@ -254,8 +255,8 @@ video_mixer #(.LINE_LENGTH(320), .GAMMA(1)) video_mixer
 	.CE_PIXEL(CE_PIXEL),
 	.ce_pix(ce_vid),
 
-	.scandoubler(scale || forced_scandoubler),
-	.hq2x(scale == 1),
+	.scandoubler((scale || forced_scandoubler) && !hires),	// 640x480 is already 31 kHz
+	.hq2x(scale == 1 && !hires),
 	.gamma_bus(gamma_bus),
 
 	.R(R_v),

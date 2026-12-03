@@ -37,12 +37,69 @@ IRQ_RASTER      = %00000100     ; write 1 to IRQ_STATUS to clear
 ; ---------------------------------------------------------------------------
 ; Video
 ; ---------------------------------------------------------------------------
-VID_CTRL        = $FE40         ; bit 0: bitmap on
+VID_CTRL        = $FE40         ; bits 0-2: layers 0-2 on, 3: sprites on, 7: 640x480
 VID_BACKDROP    = $FE41
-VID_BASE        = $FE42         ; 3 bytes, 17-bit VRAM address of the bitmap
 VID_LINE        = $FE45         ; 2 bytes, current line
-VID_STATUS      = $FE47         ; bit 0: vertical blank
+VID_STATUS      = $FE47         ; bits: 0 vblank, 1 sprite overflow, 2 sprite collision, 3 640x480
 VID_IRQ_LINE    = $FE48         ; 2 bytes, line of the raster interrupt
+
+VID_L0          = %00000001     ; VID_CTRL
+VID_L1          = %00000010
+VID_L2          = %00000100
+VID_SPRITES     = %00001000
+VID_HIRES       = %10000000
+
+; Layer n registers at L0_xxx + LAYER_STRIDE * n
+LAYER_STRIDE    = $10
+L0_CTRL         = $FE50         ; bits 1-0 depth, 2 bitmap, 3 16x16 tiles, 5-4 map width, 7-6 map height
+L0_OPT          = $FE51         ; bits 3-0 bitmap palette offset, 4 line scroll table on
+L0_MAP          = $FE52         ; 3 bytes, VRAM address of the tile map or bitmap
+L0_TILES        = $FE55         ; 3 bytes, VRAM address of the tile graphics
+L0_HSCROLL      = $FE58         ; 2 bytes
+L0_VSCROLL      = $FE5A         ; 2 bytes
+L0_LSCROLL      = $FE5C         ; 3 bytes, VRAM address of the line scroll table
+L1_CTRL         = $FE60
+L2_CTRL         = $FE70
+
+LAYER_1BPP      = %00000000     ; Ln_CTRL
+LAYER_2BPP      = %00000001
+LAYER_4BPP      = %00000010
+LAYER_8BPP      = %00000011
+LAYER_BITMAP    = %00000100
+LAYER_TILE16    = %00001000
+LAYER_MAPW32    = %00000000
+LAYER_MAPW64    = %00010000
+LAYER_MAPW128   = %00100000
+LAYER_MAPH32    = %00000000
+LAYER_MAPH64    = %01000000
+LAYER_MAPH128   = %10000000
+LAYER_LSCROLL   = %00010000     ; Ln_OPT
+
+; Sprite table: page PAGE_VDP_TABLES, offset 8 * n for sprite n (0-127)
+SPR_X           = 0             ; 2 bytes, 10 bits
+SPR_Y           = 2             ; 2 bytes, 10 bits
+SPR_GFX         = 4             ; 2 bytes, VRAM address / 32 (12 bits)
+SPR_ATTR        = 6             ; bits 1-0 width, 3-2 height, 4 8 bpp, 5 H flip, 6 V flip
+SPR_PAL         = 7             ; bits 3-0 palette offset, 5-4 priority, 7 on
+
+SPR_W8          = %00000000     ; SPR_ATTR
+SPR_W16         = %00000001
+SPR_W32         = %00000010
+SPR_W64         = %00000011
+SPR_H8          = %00000000
+SPR_H16         = %00000100
+SPR_H32         = %00001000
+SPR_H64         = %00001100
+SPR_8BPP        = %00010000
+SPR_HFLIP       = %00100000
+SPR_VFLIP       = %01000000
+SPR_BEHIND      = %00000000     ; SPR_PAL priority: behind layer 0
+SPR_ABOVE_L0    = %00010000     ; between layers 0 and 1
+SPR_ABOVE_L1    = %00100000     ; between layers 1 and 2
+SPR_FRONT       = %00110000     ; in front of all layers
+SPR_ON          = %10000000
+
+; Tile map entry (16 bits): bits 9-0 tile, 10 H flip, 11 V flip, 15-12 palette offset
 
 SCREEN_WIDTH    = 320
 SCREEN_HEIGHT   = 240

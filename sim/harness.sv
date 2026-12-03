@@ -35,7 +35,7 @@ wire  [7:0] sd_wdata, sd_rdata;
 
 wire        ce_pix, HSync, VSync, HBlank, VBlank;
 wire  [7:0] R, G, B;
-wire        loaded, running;
+wire        loaded, running, hires;
 
 mr_core dut (
 	.clk(clk),
@@ -61,7 +61,8 @@ mr_core dut (
 	.R(R), .G(G), .B(B),
 	.HSync(HSync), .VSync(VSync), .HBlank(HBlank), .VBlank(VBlank),
 	.loaded(loaded),
-	.running(running)
+	.running(running),
+	.hires(hires)
 );
 
 wire        SDRAM_CLK, SDRAM_CKE, SDRAM_nCS, SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE;
