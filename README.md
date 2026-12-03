@@ -85,4 +85,4 @@ This builds the assembler and runs both testbenches, which share [sim/harness.sv
 * `make bringup` runs [sim/tb_bringup.sv](sim/tb_bringup.sv), which loads the bring-up test and checks that it reaches green, and that a button press shows white.
 * `make top` runs [sim/tb_top.sv](sim/tb_top.sv), which runs the whole `emu` module from power-on with no program, and checks the picture at the video outputs and the SDRAM self-test. The framework's `hps_io` and `video_mixer` are replaced by simple stand-ins ([sim/top_stubs.sv](sim/top_stubs.sv)), and the PLL by [sim/pll_sim.v](sim/pll_sim.v). It has been run in ModelSim, not yet in Icarus Verilog.
 
-`make core` and `make hello` also check that every CPU step is at least 8 clocks, that the CPU's inputs are stable for 2 clocks before each step (what the timing constraints in `MiSTeRocket.sdc` assume), and that the SDRAM protocol and timing are correct.
+`make core` and `make hello` also check that every CPU step is at least 8 clocks, that the CPU's inputs are stable for 3 clocks before each step (what the timing constraints in `MiSTeRocket.sdc` assume), and that the SDRAM protocol and timing are correct.

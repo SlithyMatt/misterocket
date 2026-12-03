@@ -18,13 +18,14 @@
 //   cnt 3 -> 4   the registered VDP request reaches VRAM or the palette
 //   cnt 5        VDP read data is latched
 //   ...          SDRAM read data arrives
-//   >= 7         cpu_en rises once the data is in (and has been stable for at
-//                least one clock)
-// A step is 8 clocks (12.5 MHz) for I/O, VRAM, SDRAM writes and steps with no
-// access, and 10 clocks for an SDRAM read; a refresh can add up to 7 more.
+//   >= 7         cpu_en rises once the data has been in for 2 clocks, so the
+//                CPU sees it stable for 3
+// A step is 8 clocks (12.5 MHz) for I/O, VRAM writes, SDRAM writes and steps
+// with no access, 9 for a VRAM read and 11 for an SDRAM read; a refresh can
+// add up to 7 more.
 // Paths from the CPU's registers to the request registers, the loader's
 // registers and the SDRAM controller have 2 clocks; paths from rdata, din_sd,
-// the controller's read data, cpu_reset_n and cpu_irq_n to the CPU have 2;
+// the controller's read data, cpu_reset_n and cpu_irq_n to the CPU have 3;
 // paths inside the CPU have 8 (see MiSTeRocket.sdc).
 //
 // ---------------------------------------------------------------------------
@@ -225,15 +226,16 @@ wire       sd_queued_go = sd_queued && !sd_busy;
 
 // SDRAM self-test: runs once after power-on, before any program is loaded.
 // It writes 65536 bytes spread over the whole 32 MB (every row, bank and
-// column address bit changes, and both bytes of a word are used), then reads
-// them back. A mismatch turns the test screen red. It stops when a download
+// column address bit changes, and both bytes of each word it uses are written,
+// with different values, so a byte write that clobbers its neighbor fails),
+// then reads them back. A mismatch turns the test screen red. It stops when a download
 // starts; the loader then has the controller.
 reg        bist_run = 1'b0, bist_done = 1'b0, bist_fail = 1'b0;
 reg        bist_rd = 1'b0;				// 0: write pass, 1: read pass
 reg        bist_wait = 1'b0;			// an access is in flight
 reg [16:0] bist_i = 17'd0;				// bit 16: end of the pass
 wire [15:0] bist_n = bist_i[15:0];
-wire [24:0] bist_addr = {bist_n[8:0], bist_n};
+wire [24:0] bist_addr = {bist_n[9:1], bist_n[15:1], bist_n[0]};	// n and n^1: the two bytes of one word
 wire  [7:0] bist_data = bist_n[7:0] ^ bist_n[15:8] ^ 8'hA5;
 wire       bist_go = bist_run && !bist_wait && !bist_i[16] && !sd_busy;
 
@@ -342,16 +344,19 @@ always @(posedge clk) begin
 	if (sd_queued_go) sd_queued <= 1'b0;
 	if (sd_step_done) sd_wait <= 1'b0;
 
-	if (vdp_wait && cnt == 4'd5) begin
-		if (rq_rd) rdata <= vdp_mem_rdata;
+	if (vdp_wait && cnt == 4'd5 && rq_rd) rdata <= vdp_mem_rdata;
+	if (vdp_wait && cnt == 4'd6) begin
 		vdp_wait <= 1'b0;
 		data_ok <= 1'b1;
 	end
 
-	// The step ends once its access is complete. SDRAM read data has been in
-	// the controller's register since the clock done rose, so it is stable
-	// for 2 clocks before the CPU's edge, like rdata.
-	if ((data_ok || sd_step_done) && cnt >= 4'd6 && !cpu_en) begin
+	// The step ends once its access is complete: cpu_en rises on the clock
+	// after data_ok does. Read data is stable for at least 3 clocks before the
+	// CPU's edge: rdata from I/O changes at dispatch and from the VDP at cnt 5
+	// (data_ok at 6, cpu_en at 8); SDRAM read data is in the controller's
+	// register from the clock done rises (data_ok the clock after done, then
+	// cpu_en). The CPU's path from its data input to its flags needs the time.
+	if (data_ok && cnt >= 4'd6 && !cpu_en) begin
 		cpu_en <= 1'b1;
 		data_ok <= 1'b0;
 	end

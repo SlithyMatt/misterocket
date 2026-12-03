@@ -17,6 +17,11 @@
 // T_BOARD is chosen within the range implied by the proven MiSTer
 // controllers, which capture on this clock at both 86 and 107 MHz.
 //
+// Byte masks: on the MiSTer SDRAM boards the chips' DQML and DQMH pins are
+// wired to A11 and A12, which are unused in READ and WRITE commands, so the
+// model takes the masks from A11/A12 there. The FPGA's own DQML/DQMH pins
+// reach the chips only on old boards; they must carry the same values.
+//
 // Only the first 2^WORDS_LOG2 words are stored; accesses above that count as
 // errors. Memory starts as X: a program must not rely on SDRAM contents it
 // did not load or write.
@@ -155,18 +160,21 @@ always @(posedge clk) begin
 
 			READ, WRITE: begin
 				if (!bank_open[ba]) fail("READ/WRITE on a closed bank");
+				if ({dqmh, dqml} !== a[12:11]) fail("DQMH/DQML differ from A12/A11 at READ/WRITE");
 				if ($realtime - t_act[ba] < T_RCD) fail("READ/WRITE less than tRCD after ACTIVE");
 				w = word_of(bank_row[ba], ba, a[8:0]);
 				if (w >= (1 << WORDS_LOG2)) fail("address beyond the model");
 				else if (cmd == WRITE) begin
-					if (!dqml) mem[w][7:0] = dq[7:0];
-					if (!dqmh) mem[w][15:8] = dq[15:8];
+					// The chips' DQML/DQMH are wired to A11/A12 (see the header)
+					if (!a[11]) mem[w][7:0] = dq[7:0];
+					if (!a[12]) mem[w][15:8] = dq[15:8];
 					writes = writes + 1;
 				end
 				else begin
-					// Valid from one clock + tAC to two clocks + tOH, plus the board delay
+					// Valid from one clock + tAC to two clocks + tOH, plus the board delay;
+					// a byte masked by A11/A12 at the READ is not driven (X)
 					dq_en <= #(T_CK + T_AC + T_BOARD) 1'b1;
-					dq_drv <= #(T_CK + T_AC + T_BOARD) mem[w];
+					dq_drv <= #(T_CK + T_AC + T_BOARD) {a[12] ? 8'hxx : mem[w][15:8], a[11] ? 8'hxx : mem[w][7:0]};
 					dq_drv <= #(2.0 * T_CK + T_OH + T_BOARD) 16'hxxxx;
 					dq_en <= #(2.0 * T_CK + T_OH + T_BOARD + 1.0) 1'b0;
 					reads = reads + 1;

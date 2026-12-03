@@ -200,8 +200,10 @@ always @(posedge clk) begin
 				if (is_access) begin
 					{SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE} <= p_we ? CMD_WRITE : CMD_READ;
 					// A10 = auto-precharge; column in A8-A0
-					SDRAM_A <= {2'b00, 1'b1, 1'b0, p_word[8:0]};
-					// Writes mask the other byte; reads take both
+					// Writes mask the other byte; reads take both. The masks go on
+					// A12 (DQMH) and A11 (DQML) as well as the DQM pins: on the
+					// MiSTer SDRAM boards the chips' DQM pins are wired to A12/A11.
+					SDRAM_A <= {p_we & ~p_addr[0], p_we & p_addr[0], 1'b1, 1'b0, p_word[8:0]};
 					SDRAM_DQML <= p_we & p_addr[0];
 					SDRAM_DQMH <= p_we & ~p_addr[0];
 					dq_out <= {p_wdata, p_wdata};

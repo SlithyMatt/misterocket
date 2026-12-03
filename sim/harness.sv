@@ -5,7 +5,7 @@
 //   - frame capture: `last` holds the most recent complete frame, `frames`
 //     counts them, wait_frames(n) waits for n more, save_ppm writes `last`
 //   - a CPU step monitor: step lengths, and a check that the CPU's inputs are
-//     stable for 2 clocks before each step (the multicycle constraints)
+//     stable for 3 clocks before each step (the multicycle constraints)
 //   - check() and report(), which adds the timing and SDRAM checks
 // A testbench instantiates it as `h` and drives reset, joy0 and ps2_key.
 
@@ -133,6 +133,7 @@ integer steps = 0, step_clocks = 0, min_gap = 999, gap = 0;
 integer hist [0:31];
 integer unstable = 0;
 reg [9:0] cpu_in_prev = 10'd0;		// CPU inputs one clock earlier
+reg [9:0] cpu_in_prev2 = 10'd0;		// and two clocks earlier
 initial for (k = 0; k < 32; k = k + 1) hist[k] = 0;
 
 always @(posedge clk) begin
@@ -145,15 +146,17 @@ always @(posedge clk) begin
 			hist[gap > 31 ? 31 : gap] = hist[gap > 31 ? 31 : gap] + 1;
 		end
 		gap = 0;
-		// The CPU's inputs must not have changed in the 2 clocks before this
+		// The CPU's inputs must not have changed in the 3 clocks before this
 		// edge (the multicycle paths in MiSTeRocket.sdc). Data matters only
 		// for reads.
-		if ((dut.cpu_rd && dut.cpu_din !== cpu_in_prev[9:2]) ||
-		    {dut.cpu_reset_n, dut.cpu_irq_n} !== cpu_in_prev[1:0]) begin
-			if (unstable < 5) $display("FAIL CPU input changed 1 clock before its step at %0t", $realtime);
+		if ((dut.cpu_rd && (dut.cpu_din !== cpu_in_prev[9:2] || dut.cpu_din !== cpu_in_prev2[9:2])) ||
+		    {dut.cpu_reset_n, dut.cpu_irq_n} !== cpu_in_prev[1:0] ||
+		    {dut.cpu_reset_n, dut.cpu_irq_n} !== cpu_in_prev2[1:0]) begin
+			if (unstable < 5) $display("FAIL CPU input changed less than 3 clocks before its step at %0t", $realtime);
 			unstable = unstable + 1;
 		end
 	end
+	cpu_in_prev2 = cpu_in_prev;
 	cpu_in_prev = {dut.cpu_din, dut.cpu_reset_n, dut.cpu_irq_n};
 end
 
@@ -250,9 +253,9 @@ task report;
 			hist[8], hist[9], hist[10], hist[11], hist[12] + hist[13] + hist[14] + hist[15] + hist[16],
 			steps - hist[8] - hist[9] - hist[10] - hist[11] - hist[12] - hist[13] - hist[14] - hist[15] - hist[16]);
 		check("shortest step is 8 clocks", min_gap, 8);
-		check("no 9-clock steps", hist[9], 0);
-		check("SDRAM reads take 10 clocks", hist[10] > hist[11] + hist[12] + hist[13] + hist[14] + hist[15] + hist[16], 1);
-		check("CPU inputs stable 2 clocks before each step", unstable, 0);
+		check("no 10-clock steps", hist[10], 0);
+		check("SDRAM reads take 11 clocks", hist[11] > hist[12] + hist[13] + hist[14] + hist[15] + hist[16], 1);
+		check("CPU inputs stable 3 clocks before each step", unstable, 0);
 		$display("SDRAM model: %0d reads, %0d writes, %0d refreshes", chip.reads, chip.writes, chip.refreshes);
 		check("SDRAM protocol/timing errors", chip.errors, 0);
 

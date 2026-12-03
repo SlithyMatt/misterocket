@@ -11,7 +11,8 @@ derive_clock_uncertainty
 #     SDRAM controller (accesses start from the CPU's outputs) and the
 #     loader's registers (which yield to a CPU access): 2 clocks
 #   - read data (rdata, or the SDRAM controller's capture register selected
-#     by din_sd), reset and IRQ -> CPU: 2 clocks
+#     by din_sd), reset and IRQ -> CPU: 3 clocks (the CPU's path from its
+#     data input through the ALU to the flags is close to 20 ns)
 #   - the same sources -> through the CPU's combinational logic (its internal
 #     data bus passes dIn to dOut) -> the CPU output destinations: 2 clocks.
 #     Those destinations only take CPU outputs at cnt 1, and every source
@@ -30,8 +31,8 @@ set_multicycle_path -from $cpu_regs -to $cpu_regs -hold -end 7
 set_multicycle_path -from $cpu_regs -to $cpu_dest -setup -end 2
 set_multicycle_path -from $cpu_regs -to $cpu_dest -hold -end 1
 
-set_multicycle_path -from $cpu_src -to $cpu_regs -setup -end 2
-set_multicycle_path -from $cpu_src -to $cpu_regs -hold -end 1
+set_multicycle_path -from $cpu_src -to $cpu_regs -setup -end 3
+set_multicycle_path -from $cpu_src -to $cpu_regs -hold -end 2
 
 set_multicycle_path -from $cpu_src -to $cpu_dest -setup -end 2
 set_multicycle_path -from $cpu_src -to $cpu_dest -hold -end 1
