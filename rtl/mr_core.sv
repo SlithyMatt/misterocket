@@ -70,9 +70,7 @@ module mr_core (
 	output            HSync, VSync, HBlank, VBlank,
 
 	output reg        loaded = 1'b0,		// a program is in memory
-	output            running,			// the CPU is running it
-
-	input             dbg_on				// show the debug overlay (see "Debug overlay")
+	output            running				// the CPU is running it
 );
 
 // ---------------------------------------------------------------------------
@@ -455,53 +453,6 @@ always @(*) begin
 end
 
 // ---------------------------------------------------------------------------
-// Debug overlay: what the core is doing, as two lines of hex digits at the
-// top left of the screen (drawn by the VDP over the picture)
-//   line 1: AAAA DDWW SSSS FFFF
-//     AAAA  address of the CPU's current access (latched at cnt 1)
-//     DD    data the CPU took at its last step, WW the data it last output
-//     SSSS  CPU clock-enable steps / 4096 (about 3000 a second, even when stopped)
-//     FFFF  flags, from the left:
-//           por, booting, loaded, running | SDRAM ready, self-test running,
-//           self-test done, self-test failed | downloading, ioctl_wait,
-//           read, write | din_sd, CPU reset_n, CPU irq_n, boot vector
-//   line 2: LLLL 1122 3344 EEEE
-//     LLLL  bytes loaded (low 16 bits)
-//     11-44 the first 4 bytes the CPU read after it started
-//     EEEE  SDRAM self-test mismatches
-// ---------------------------------------------------------------------------
-reg [27:0] dbg_steps = 28'd0;
-reg  [7:0] dbg_din = 8'h00;
-reg [31:0] dbg_first = 32'd0;
-reg  [2:0] dbg_nfirst = 3'd0;
-reg [15:0] dbg_bist_err = 16'd0;
-
-always @(posedge clk) begin
-	if (cpu_en) begin
-		dbg_steps <= dbg_steps + 28'd1;
-		dbg_din <= cpu_din;
-		if (cpu_run && rq_rd && dbg_nfirst != 3'd4) begin
-			dbg_first <= {dbg_first[23:0], cpu_din};
-			dbg_nfirst <= dbg_nfirst + 3'd1;
-		end
-	end
-	if (sys_reset) begin
-		dbg_steps <= 28'd0;
-		dbg_first <= 32'd0;
-		dbg_nfirst <= 3'd0;
-	end
-	if (bist_wait && sd_done && bist_rd && (sd_rdata != bist_data) && dbg_bist_err != 16'hFFFF)
-		dbg_bist_err <= dbg_bist_err + 16'd1;
-end
-
-wire [15:0] dbg_flags = {por, booting, loaded, cpu_run,
-                         sd_ready, bist_run, bist_done, bist_fail,
-                         prog_dl, ioctl_wait, rq_rd, rq_wr,
-                         din_sd, cpu_reset_n, cpu_irq_n, boot_vec};
-wire [127:0] dbg = {rq_a, dbg_din, rq_wd, dbg_steps[27:12], dbg_flags,
-                    load_size[15:0], dbg_first, dbg_bist_err};
-
-// ---------------------------------------------------------------------------
 // VDP ($FE40-$FE7F) and input ($FEC0-$FEFF)
 // ---------------------------------------------------------------------------
 mr_vdp vdp (
@@ -510,8 +461,6 @@ mr_vdp vdp (
 	.init(vdp_init),
 	.init_busy(vdp_init_busy),
 	.test_mode(cpu_run ? 2'd0 : loaded ? 2'd2 : bist_fail ? 2'd3 : 2'd1),
-	.dbg_on(dbg_on),
-	.dbg(dbg),
 
 	.mem_req(vq_req),
 	.mem_pal(vq_pal),

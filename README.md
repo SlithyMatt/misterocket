@@ -62,16 +62,6 @@ The user LED is on while the CPU runs a program.
 | green | PASS: everything above works |
 | white | (after green) a controller button is down or a keyboard byte arrived |
 
-## Debug Overlay
-While bring-up is in progress, the core draws two lines of hex digits in the top-left corner, straight to the video output (not through the palette). Turn them off with **Debug info** in the OSD. From left to right, in 4-digit groups:
-
-| Line | Group 1 | Group 2 | Group 3 | Group 4 |
-|---|---|---|---|---|
-| 1 | CPU address | last byte read (high), byte written (low) | CPU clock steps / 4096 (counts even before a program runs) | flags |
-| 2 | program size (low 16 bits) | first 2 bytes the CPU read | next 2 bytes | SDRAM self-test errors (low 16 bits) |
-
-The flag bits, from the top: power-on, booting, loaded, CPU running; SDRAM ready, self-test running, self-test done, self-test failed; downloading, download waiting, CPU read, CPU write; read from SDRAM, CPU out of reset, IRQ line (high = idle), boot vector.
-
 ## Simulation
 With Icarus Verilog installed:
 ```
