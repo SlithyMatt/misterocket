@@ -177,14 +177,14 @@ wire [24:0] rq_sd_addr = {rq_page[11:0], rq_a[12:0]};
 wire [16:0] rq_vdp_addr = rq_palp ? {4'd0, rq_a[12:0]} : {rq_page[3:0], rq_a[12:0]};
 
 // Interrupt and system state (registers described below)
-reg  [1:0] irq_enable = 2'b00;
-reg        irq_frame = 1'b0;
+reg  [2:0] irq_enable = 3'b000;
+reg        irq_frame = 1'b0, irq_raster = 1'b0;
 wire       kbd_ready;
-wire [1:0] irq_status = {kbd_ready, irq_frame};
+wire [2:0] irq_status = {irq_raster, kbd_ready, irq_frame};
 reg [15:0] frame_cnt = 16'd0;
 reg  [7:0] frame_hi = 8'd0;
 reg [15:0] lfsr = 16'hACE1;
-wire       vblank_irq;
+wire       vblank_irq, raster_irq;
 
 // ---------------------------------------------------------------------------
 // Bus sequencing
@@ -399,7 +399,8 @@ end
 //   $FE13 FRAME_H     frame counter high byte, as latched
 //   $FE14 RANDOM      free-running pseudo-random byte
 //   $FE15-$FE17       LOAD_SIZE, size of the loaded file in bytes (24 bits)
-//   $FE18 IRQ_STATUS  bit 0 frame (write 1 to clear), bit 1 keyboard data
+//   $FE18 IRQ_STATUS  bit 0 frame, bit 2 raster line (write 1 to clear);
+//                     bit 1 keyboard data
 //   $FE19 IRQ_ENABLE  the same bits; IRQ is requested while (STATUS & ENABLE) != 0
 localparam [7:0] SYS_ID  = 8'h52;
 localparam [7:0] SYS_VER = 8'h01;
@@ -410,8 +411,9 @@ always @(posedge clk) begin
 
 	if (sys_reset) begin
 		for (pi = 0; pi < 8; pi = pi + 1) page[pi] <= 16'(pi);
-		irq_enable <= 2'b00;
+		irq_enable <= 3'b000;
 		irq_frame <= 1'b0;
+		irq_raster <= 1'b0;
 		frame_cnt <= 16'd0;
 		frame_hi <= 8'd0;
 	end
@@ -420,12 +422,14 @@ always @(posedge clk) begin
 			irq_frame <= 1'b1;
 			frame_cnt <= frame_cnt + 16'd1;
 		end
+		if (raster_irq) irq_raster <= 1'b1;
 		if (io_we && rq_a[7:4] == 4'h0) begin
 			if (rq_a[0]) page[rq_a[3:1]][15:8] <= rq_wd;
 			else page[rq_a[3:1]][7:0] <= rq_wd;
 		end
 		if (io_we && rq_a[7:0] == 8'h18 && rq_wd[0]) irq_frame <= 1'b0;
-		if (io_we && rq_a[7:0] == 8'h19) irq_enable <= rq_wd[1:0];
+		if (io_we && rq_a[7:0] == 8'h18 && rq_wd[2]) irq_raster <= 1'b0;
+		if (io_we && rq_a[7:0] == 8'h19) irq_enable <= rq_wd[2:0];
 		if (io_rd && rq_a[7:0] == 8'h12) frame_hi <= frame_cnt[15:8];
 	end
 end
@@ -444,8 +448,8 @@ always @(*) begin
 		8'h15: io_rdata = load_size[7:0];
 		8'h16: io_rdata = load_size[15:8];
 		8'h17: io_rdata = load_size[23:16];
-		8'h18: io_rdata = {6'd0, irq_status};
-		8'h19: io_rdata = {6'd0, irq_enable};
+		8'h18: io_rdata = {5'd0, irq_status};
+		8'h19: io_rdata = {5'd0, irq_enable};
 		8'b01??_????: io_rdata = vdp_reg_rdata;
 		8'b11??_????: io_rdata = in_reg_rdata;
 		default: io_rdata = 8'h00;
@@ -475,6 +479,7 @@ mr_vdp vdp (
 	.reg_rdata(vdp_reg_rdata),
 
 	.vblank_irq(vblank_irq),
+	.raster_irq(raster_irq),
 
 	.ce_pix(ce_pix),
 	.R(R), .G(G), .B(B),

@@ -1,6 +1,6 @@
 # MiSTeRocket Programmer's Reference
 
-This covers the hardware implemented so far (phase 1). [ARCHITECTURE.md](ARCHITECTURE.md) describes the full planned design. Register names match [sdk/misterocket.inc](../sdk/misterocket.inc).
+This covers the hardware implemented so far (phase 1, and phase 2 as it is built). [ARCHITECTURE.md](ARCHITECTURE.md) describes the full planned design. Register names match [sdk/misterocket.inc](../sdk/misterocket.inc).
 
 ## Program Files and Boot
 A program is a raw binary with the extension `.R88`, loaded from the OSD with **Load Program**. Byte 0 of the file goes to SDRAM address 0, and every later byte goes to the SDRAM address equal to its file offset, up to 32 MB.
@@ -73,7 +73,7 @@ A page change takes effect on the next access. Code running in a slot can remap 
 | $FE13 | FRAME_H | R | Frame counter, high byte, as latched by the last FRAME_L read |
 | $FE14 | RANDOM | R | Pseudo-random byte from a free-running 16-bit LFSR |
 | $FE15-$FE17 | LOAD_SIZE | R | Size of the loaded file in bytes, low byte first |
-| $FE18 | IRQ_STATUS | R/W | Bit 0: frame (set at the start of vertical blank; write 1 to clear). Bit 1: keyboard (set while the keyboard FIFO has data; cleared by reading it). |
+| $FE18 | IRQ_STATUS | R/W | Bit 0: frame (set at the start of vertical blank; write 1 to clear). Bit 1: keyboard (set while the keyboard FIFO has data; cleared by reading it). Bit 2: raster (set at the start of line VID_IRQ_LINE; write 1 to clear). |
 | $FE19 | IRQ_ENABLE | R/W | The same bits. IRQ is requested while IRQ_STATUS & IRQ_ENABLE is non-zero. 0 at reset. |
 
 The frame counter counts vertical blanks since the program started.
@@ -86,6 +86,7 @@ The frame counter counts vertical blanks since the program started.
 | $FE42-$FE44 | VID_BASE | R/W | VRAM address of the bitmap's top-left pixel, 17 bits, low byte first. It is taken at the start of each frame. 0 at reset. |
 | $FE45-$FE46 | VID_LINE | R | Current line, 0-261 (0-239 visible) |
 | $FE47 | VID_STATUS | R | Bit 0: in vertical blank (lines 240-261) |
+| $FE48-$FE49 | VID_IRQ_LINE | R/W | Line at whose start the raster interrupt (IRQ_STATUS bit 2) is raised, 0-261, low byte first. 0 at reset. |
 
 ### Input
 | Address | Name | R/W | Contents |

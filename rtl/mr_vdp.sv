@@ -21,6 +21,7 @@
 //               at the start of each frame (0 at reset)
 //   5-6 LINE    current line, 0-261 (0-239 visible) (read only)
 //   7 STATUS    bit 0: in vertical blank (read only)
+//   8-9 IRQ_LINE  line at whose start raster_irq pulses, 0-261 (0 at reset)
 //
 // init clears VRAM to 0 and loads the default palette (RGB 3-3-2: index bits
 // 7-5 red, 4-2 green, 1-0 blue). It takes 131072 clocks (1.3 ms), during which
@@ -55,6 +56,7 @@ module mr_vdp (
 	output reg  [7:0] reg_rdata,
 
 	output reg        vblank_irq = 1'b0,	// pulse at the start of vertical blank
+	output reg        raster_irq = 1'b0,	// pulse at the start of line IRQ_LINE
 
 	// Video
 	output reg        ce_pix = 1'b0,
@@ -85,6 +87,7 @@ localparam V_TOTAL  = 9'd262;
 reg        bmp_on = 1'b1;
 reg  [7:0] backdrop = 8'd0;
 reg [16:0] bmp_base = 17'd0;
+reg  [8:0] irq_line = 9'd0;
 
 reg  [8:0] h = 9'd0;
 reg  [8:0] v = 9'd0;
@@ -95,6 +98,7 @@ always @(posedge clk) begin
 		bmp_on <= 1'b1;
 		backdrop <= 8'd0;
 		bmp_base <= 17'd0;
+		irq_line <= 9'd0;
 	end
 	else if (reg_we) begin
 		case (reg_addr)
@@ -103,6 +107,8 @@ always @(posedge clk) begin
 			6'd2: bmp_base[7:0] <= reg_wdata;
 			6'd3: bmp_base[15:8] <= reg_wdata;
 			6'd4: bmp_base[16] <= reg_wdata[0];
+			6'd8: irq_line[7:0] <= reg_wdata;
+			6'd9: irq_line[8] <= reg_wdata[0];
 			default: ;
 		endcase
 	end
@@ -118,6 +124,8 @@ always @(*) begin
 		6'd5: reg_rdata = v[7:0];
 		6'd6: reg_rdata = {7'd0, v[8]};
 		6'd7: reg_rdata = {7'd0, in_vblank};
+		6'd8: reg_rdata = irq_line[7:0];
+		6'd9: reg_rdata = {7'd0, irq_line[8]};
 		default: reg_rdata = 8'd0;
 	endcase
 end
@@ -240,6 +248,7 @@ always @(posedge clk) begin
 	div <= div + 4'd1;
 	ce_pix <= (div == 4'd14);
 	vblank_irq <= 1'b0;
+	raster_irq <= 1'b0;
 
 	if (div == 4'd1) vb_addr <= line_addr + {8'd0, h};
 	if (div == 4'd3) begin
@@ -272,11 +281,13 @@ always @(posedge clk) begin
 			if (v == V_TOTAL - 9'd1) begin
 				v <= 9'd0;
 				line_addr <= bmp_base;
+				if (irq_line == 9'd0) raster_irq <= 1'b1;
 			end
 			else begin
 				v <= v + 9'd1;
 				line_addr <= line_addr + 17'd320;
 				if (v == V_ACTIVE - 9'd1) vblank_irq <= 1'b1;
+				if (irq_line == v + 9'd1) raster_irq <= 1'b1;
 			end
 		end
 		else h <= h + 9'd1;

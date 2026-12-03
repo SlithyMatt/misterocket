@@ -13,6 +13,8 @@
 ; RESULT+6  JOY0_L, read each frame
 ; RESULT+7  number of keyboard bytes received
 ; RESULT+8  keyboard bytes
+; RESULT+16 raster interrupts counted (line 100)
+; RESULT+17 VID_LINE low byte, read in the raster handler   expect 100
 
 ; Assemble with the definitions first:
 ;   r88asm -f mem -o test_prog.mem ../sdk/misterocket.inc test_prog.asm
@@ -28,6 +30,8 @@ start:
 	sta RESULT+5
 	sta RESULT+6
 	sta RESULT+7
+	sta RESULT+16
+	sta RESULT+17
 
 	lda #irq.low                ; IRQ vector
 	sta VEC_IRQ
@@ -75,7 +79,11 @@ fill:
 	lda SYS_ID
 	sta RESULT+4
 
-	lda #IRQ_FRAME|IRQ_KEYBOARD
+	lda #100                    ; raster interrupt at line 100
+	sta VID_IRQ_LINE
+	lda #0
+	sta VID_IRQ_LINE+1
+	lda #IRQ_FRAME|IRQ_KEYBOARD|IRQ_RASTER
 	sta IRQ_ENABLE
 	cli
 main:
@@ -83,6 +91,17 @@ main:
 	jmpr main
 
 irq:
+	lda IRQ_STATUS
+	and #IRQ_RASTER
+	jmpz frame
+	lda #IRQ_RASTER
+	sta IRQ_STATUS
+	lda VID_LINE
+	sta RESULT+17
+	lda RESULT+16
+	inc a
+	sta RESULT+16
+frame:
 	lda IRQ_STATUS
 	and #IRQ_FRAME
 	jmpz keyboard

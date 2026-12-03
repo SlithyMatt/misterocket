@@ -32,6 +32,7 @@ IRQ_ENABLE      = $FE19
 
 IRQ_FRAME       = %00000001     ; write 1 to IRQ_STATUS to clear
 IRQ_KEYBOARD    = %00000010     ; set while the keyboard FIFO has data
+IRQ_RASTER      = %00000100     ; write 1 to IRQ_STATUS to clear
 
 ; ---------------------------------------------------------------------------
 ; Video
@@ -41,6 +42,7 @@ VID_BACKDROP    = $FE41
 VID_BASE        = $FE42         ; 3 bytes, 17-bit VRAM address of the bitmap
 VID_LINE        = $FE45         ; 2 bytes, current line
 VID_STATUS      = $FE47         ; bit 0: vertical blank
+VID_IRQ_LINE    = $FE48         ; 2 bytes, line of the raster interrupt
 
 SCREEN_WIDTH    = 320
 SCREEN_HEIGHT   = 240

@@ -88,6 +88,8 @@ initial begin
 	repeat (2000) @(posedge h.clk);
 	h.check("frames counted by IRQ", (result(5) >= 1) && (result(5) <= 3), 1);
 	h.check("JOY0_L", result(6), 8'h19);
+	h.check("one raster IRQ per frame", (result(16) >= 1) && (result(16) + 1 >= result(5)) && (result(16) <= result(5) + 1), 1);
+	h.check("raster IRQ seen on line 100", result(17), 8'd100);
 
 	$display("--- keyboard");
 	h.key(1'b0, 1'b1, 8'h1C);		// A pressed
