@@ -45,7 +45,8 @@ assign AUDIO_MIX = 0;
 
 assign LED_DISK = 0;
 assign LED_POWER = 0;
-assign BUTTONS = 0;
+reg osd_btn = 1'b0;				// opens the OSD at start (see below)
+assign BUTTONS = {1'b0, osd_btn};
 
 //////////////////////////////////////////////////////////////////
 
@@ -153,7 +154,7 @@ wire        loaded, running;
 mr_core core
 (
 	.clk(clk_sys),
-	.reset(reset),
+	.reset(reset | ~pll_locked),
 
 	.ioctl_download(ioctl_download),
 	.ioctl_index(ioctl_index),
@@ -279,5 +280,19 @@ video_mixer #(.LINE_LENGTH(320), .GAMMA(1)) video_mixer
 
 // LED: on while a program is running
 assign LED_USER = running;
+
+// Open the OSD when the core starts with no program loaded, the way the NES
+// core does: 1 second after reset, press the OSD button for 0.2 seconds.
+// Main opens the menu when the button is released (holding it for 3 seconds
+// or more would do something else).
+reg [26:0] osd_timer = 27'd0;
+always @(posedge clk_sys) begin
+	osd_btn <= 1'b0;
+	if (RESET) osd_timer <= 27'd0;
+	else if (osd_timer != 27'd120_000_000) begin
+		osd_timer <= osd_timer + 27'd1;
+		if (osd_timer >= 27'd100_000_000) osd_btn <= ~loaded;
+	end
+end
 
 endmodule

@@ -112,6 +112,7 @@ reg        booting = 1'b0;
 reg  [2:0] boot_delay = 3'd0;
 reg        old_reset = 1'b1;
 reg        old_dl = 1'b0;
+reg        por = 1'b1;					// power-on: the VDP has not been initialized
 wire       vdp_init_busy;
 
 wire       prog_dl = ioctl_download && (ioctl_index[5:0] == 6'd1);
@@ -142,6 +143,15 @@ always @(posedge clk) begin
 			booting <= 1'b0;
 			cpu_run <= 1'b1;
 		end
+	end
+
+	// Initialize the VDP (default palette, clear VRAM) once after power-on, at
+	// the end of the first reset, so the test pattern shows before a program
+	// is loaded. The top level holds reset until the PLL is locked, so the
+	// palette isn't written while the clock is still settling.
+	if (por && !reset) begin
+		por <= 1'b0;
+		vdp_init <= 1'b1;
 	end
 end
 
@@ -210,12 +220,54 @@ reg        ld_pend = 1'b0, ld_active = 1'b0;
 reg [24:0] ld_addr = 25'd0;
 reg  [7:0] ld_data = 8'h00;
 wire       sd_queued_go = sd_queued && !sd_busy;
-wire       ld_go = ld_pend && !sd_busy && sd_ready && !sd_wait && !cpu_sd_direct && !sd_queued;
 
-assign sd_start = cpu_sd_direct || sd_queued_go || ld_go;
-assign sd_we    = cpu_sd_direct ? cpu_wr : (sd_queued ? rq_wr : 1'b1);
-assign sd_addr  = cpu_sd_direct ? {cpu_page[11:0], cpu_a[12:0]} : (sd_queued ? rq_sd_addr : ld_addr);
-assign sd_wdata = cpu_sd_direct ? cpu_dout : (sd_queued ? rq_wd : ld_data);
+// SDRAM self-test: runs once after power-on, before any program is loaded.
+// It writes 65536 bytes spread over the whole 32 MB (every row, bank and
+// column address bit changes, and both bytes of a word are used), then reads
+// them back. A mismatch turns the test screen red. It stops when a download
+// starts; the loader then has the controller.
+reg        bist_run = 1'b0, bist_done = 1'b0, bist_fail = 1'b0;
+reg        bist_rd = 1'b0;				// 0: write pass, 1: read pass
+reg        bist_wait = 1'b0;			// an access is in flight
+reg [16:0] bist_i = 17'd0;				// bit 16: end of the pass
+wire [15:0] bist_n = bist_i[15:0];
+wire [24:0] bist_addr = {bist_n[8:0], bist_n};
+wire  [7:0] bist_data = bist_n[7:0] ^ bist_n[15:8] ^ 8'hA5;
+wire       bist_go = bist_run && !bist_wait && !bist_i[16] && !sd_busy;
+
+wire       ld_go = ld_pend && !sd_busy && sd_ready && !sd_wait && !cpu_sd_direct && !sd_queued && !bist_go;
+
+assign sd_start = cpu_sd_direct || sd_queued_go || ld_go || bist_go;
+assign sd_we    = cpu_sd_direct ? cpu_wr : sd_queued ? rq_wr : bist_go ? !bist_rd : 1'b1;
+assign sd_addr  = cpu_sd_direct ? {cpu_page[11:0], cpu_a[12:0]} : sd_queued ? rq_sd_addr : bist_go ? bist_addr : ld_addr;
+assign sd_wdata = cpu_sd_direct ? cpu_dout : sd_queued ? rq_wd : bist_go ? bist_data : ld_data;
+
+always @(posedge clk) begin
+	if (prog_dl || loaded || reset) bist_run <= 1'b0;
+	else if (!bist_run && !bist_done && !por && !vdp_init_busy && sd_ready) begin
+		bist_run <= 1'b1;
+		bist_rd <= 1'b0;
+		bist_i <= 17'd0;
+		bist_fail <= 1'b0;
+	end
+	else if (bist_run && bist_i[16] && !bist_wait) begin
+		bist_i <= 17'd0;
+		if (!bist_rd) bist_rd <= 1'b1;
+		else begin
+			bist_run <= 1'b0;
+			bist_done <= 1'b1;
+		end
+	end
+
+	if (bist_go) bist_wait <= 1'b1;
+	if (bist_wait && sd_done) begin
+		bist_wait <= 1'b0;
+		bist_i <= bist_i + 17'd1;
+		// (written as an OR so that, in simulation, unknown read data marks
+		// the test as failed instead of being ignored)
+		if (bist_rd) bist_fail <= bist_fail | (sd_rdata != bist_data);
+	end
+end
 
 // A CPU step ends when its SDRAM access does: a read, or a queued write.
 // (A write started directly is posted: its step does not wait for it.)
@@ -403,6 +455,7 @@ mr_vdp vdp (
 	.reset(sys_reset),
 	.init(vdp_init),
 	.init_busy(vdp_init_busy),
+	.test_mode(cpu_run ? 2'd0 : loaded ? 2'd2 : bist_fail ? 2'd3 : 2'd1),
 
 	.mem_req(vq_req),
 	.mem_pal(vq_pal),

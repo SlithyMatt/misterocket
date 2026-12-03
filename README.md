@@ -39,7 +39,14 @@ or, in `sim`, run `make demo`.
 To try it on a MiSTer:
 1. Copy `output_files/MiSTeRocket.rbf` to `_Console` on the SD card, renamed with the build date, as in `MiSTeRocket_20261130.rbf`.
 2. Copy `hello.R88` (from a release, or built as above) to `games/MiSTeRocket`.
-3. Load the core, open the OSD (F12), choose **Load Program** and pick `hello.R88`.
+3. Load the core. The OSD opens by itself after about a second; choose **Load Program** and pick `hello.R88`.
+
+Until a program is running, the core shows a test screen:
+* a gradient from left to right: no program loaded, and the video output works;
+* solid red: the SDRAM self-test failed (it runs once at power-on, before a program is loaded, and writes and reads back bytes across the whole 32 MB);
+* a gradient from top to bottom: a program is loaded but the CPU has not started.
+
+The user LED is on while the CPU runs a program.
 
 ## Simulation
 With Icarus Verilog installed:
@@ -51,4 +58,6 @@ This builds the assembler and runs both testbenches, which share [sim/harness.sv
 * `make core` runs [sim/tb_core.sv](sim/tb_core.sv), which runs [sim/test_prog.asm](sim/test_prog.asm) and checks memory mapping, readback, interrupts, input, every pixel of a frame (saved as `sim/frame.ppm`) and reset. It takes about a minute.
 * `make hello` runs [sim/tb_hello.sv](sim/tb_hello.sv), which loads the assembled `hello.R88` and checks every pixel of its picture (saved as `sim/hello.ppm`), the color cycling, and the response to a button, a key press, a key release and an extended key. It takes several minutes.
 
-Both also check that every CPU step is at least 8 clocks, that the CPU's inputs are stable for 2 clocks before each step (what the timing constraints in `MiSTeRocket.sdc` assume), and that the SDRAM protocol and timing are correct.
+* `make top` runs [sim/tb_top.sv](sim/tb_top.sv), which runs the whole `emu` module from power-on with no program, and checks the picture at the video outputs and the SDRAM self-test. The framework's `hps_io` and `video_mixer` are replaced by simple stand-ins ([sim/top_stubs.sv](sim/top_stubs.sv)), and the PLL by [sim/pll_sim.v](sim/pll_sim.v). It has been run in ModelSim, not yet in Icarus Verilog.
+
+`make core` and `make hello` also check that every CPU step is at least 8 clocks, that the CPU's inputs are stable for 2 clocks before each step (what the timing constraints in `MiSTeRocket.sdc` assume), and that the SDRAM protocol and timing are correct.

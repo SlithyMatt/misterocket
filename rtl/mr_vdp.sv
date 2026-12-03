@@ -24,13 +24,21 @@
 //
 // init clears VRAM to 0 and loads the default palette (RGB 3-3-2: index bits
 // 7-5 red, 4-2 green, 1-0 blue). It takes 131072 clocks (1.3 ms), during which
-// init_busy is high and CPU requests are ignored.
+// init_busy is high and CPU requests are ignored. mr_core also requests it
+// once at power-on, so the test patterns have colors before any program is
+// loaded.
+//
+// test_mode replaces the picture with a diagnostic pattern drawn through the
+// palette: 1 is a gradient from left to right (no program loaded), 2 a
+// gradient from top to bottom (loaded, but the CPU has not started), 3 solid
+// red (the SDRAM self-test failed).
 
 module mr_vdp (
 	input             clk,
 	input             reset,				// registers to defaults
 	input             init,				// pulse: clear VRAM, load default palette
 	output reg        init_busy = 1'b0,
+	input       [1:0] test_mode,			// 0: normal, 1-3: test patterns (below)
 
 	// CPU memory port
 	input             mem_req,
@@ -234,7 +242,14 @@ always @(posedge clk) begin
 	vblank_irq <= 1'b0;
 
 	if (div == 4'd1) vb_addr <= line_addr + {8'd0, h};
-	if (div == 4'd3) pb_idx <= bmp_on ? vb_q : backdrop;
+	if (div == 4'd3) begin
+		case (test_mode)
+			2'd1:    pb_idx <= h[8:1];
+			2'd2:    pb_idx <= v[7:0];
+			2'd3:    pb_idx <= 8'hE0;			// red
+			default: pb_idx <= bmp_on ? vb_q : backdrop;
+		endcase
+	end
 
 	if (div == 4'd15) begin
 		HBlank <= (h >= H_ACTIVE);
