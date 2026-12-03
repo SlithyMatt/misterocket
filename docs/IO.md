@@ -104,7 +104,7 @@ A sprite's graphics are packed pixels, row by row, with the leftmost pixel in th
 Each line shows at most **64 sprites**, the first 64 in number order that cross it. In high-res with all three layers on, there is time for about 50 8×8 sprites, or about 500 pixels of larger sprites, per line; low-res has more than twice that. If a line has more sprites than fit, the rest are not drawn on that line and VID_STATUS bit 1 is set for the frame. VID_STATUS bit 2 is set if non-transparent pixels of two sprites overlapped anywhere in the frame. Both bits describe the most recent complete frame and are updated at the start of each vertical blank.
 
 ### Timing of Changes
-The hardware draws each line during the line before it, taking the registers when it starts, so a register change shows from the second line after the one where it was made. To change something from line *L* on, for a split screen for example, set VID_IRQ_LINE to *L* − 2 and make the change in the raster interrupt handler.
+The hardware draws each line during the line before it, taking the registers (VID_BACKDROP included) when it starts, so a register change shows from the second line after the one where it was made. To change something from line *L* on, for a split screen for example, set VID_IRQ_LINE to *L* − 2 and make the change in the raster interrupt handler.
 
 ## I/O Registers
 Unlisted addresses in the I/O page read as 0, and writes to them are ignored.

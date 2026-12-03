@@ -48,6 +48,9 @@ Until a program is running, the core shows a test screen:
 
 The user LED is on while the CPU runs a program.
 
+## Video Demo
+[demo/video.asm](demo/video.asm) shows off the phase 2 video hardware: a sunset with a sky gradient made by raster interrupts, far mountains and rippling water on a scrolling tile layer with a line scroll table, brick pillars on a faster layer of 16×16 tiles, a text layer, 32 bouncing ball sprites at every priority, and a rocket to fly with the D-pad. **A** (or **W** on the keyboard) turns the ripples on and off, and **Start** (or **H**) switches between 320×240 and 640×480. Build it with `r88asm -o demo/video.R88 sdk/misterocket.inc demo/video.asm sdk/font8x8.asm` (or `make demo` in `sim`) and load it like `hello.R88`.
+
 ## Bring-up Test
 [demo/bringup.asm](demo/bringup.asm) checks the core one step at a time and shows how far it got as the color of the whole screen, without using the palette or VRAM. Build it with `r88asm -o demo/bringup.R88 sdk/misterocket.inc demo/bringup.asm` and load it like any program:
 
@@ -75,5 +78,6 @@ This builds the assembler and runs both testbenches, which share [sim/harness.sv
 * `make bringup` runs [sim/tb_bringup.sv](sim/tb_bringup.sv), which loads the bring-up test and checks that it reaches green, and that a button press shows white.
 * `make top` runs [sim/tb_top.sv](sim/tb_top.sv), which runs the whole `emu` module from power-on with no program, and checks the picture at the video outputs and the SDRAM self-test. The framework's `hps_io` and `video_mixer` are replaced by simple stand-ins ([sim/top_stubs.sv](sim/top_stubs.sv)), and the PLL by [sim/pll_sim.v](sim/pll_sim.v). It has been run in ModelSim, not yet in Icarus Verilog.
 * `make vdp` runs [sim/tb_vdp.sv](sim/tb_vdp.sv), which runs the VDP on its own with random VRAM, palette and sprite contents, and checks every pixel of frames in both video modes against a reference model: tile layers in each depth, tile size and map size, with scrolling and line scroll tables; bitmaps; sprites of each size, depth, flip and priority, including the 64-sprite limit; and the sprite overflow and collision flags. It has been run in ModelSim.
+* `make video` runs [sim/tb_video.sv](sim/tb_video.sv), which loads the video demo and checks the sky gradient line by line in both modes (saving `sim/video.ppm` and `sim/video_hires.ppm`), that the rocket flies right while the D-pad is held, and that Start switches to 640×480 and back. It has been run in ModelSim.
 
 `make core` and `make hello` also check that every CPU step is at least 8 clocks, that the CPU's inputs are stable for 3 clocks before each step (what the timing constraints in `MiSTeRocket.sdc` assume), and that the SDRAM protocol and timing are correct.

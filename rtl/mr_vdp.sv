@@ -124,6 +124,7 @@ wire       vb_start = line_end && (nv == VA);
 // ---------------------------------------------------------------------------
 reg  [7:0] ctrl = 8'h01;				// bits 0-2 layers on, 3 sprites on, 7 high-res
 reg  [7:0] backdrop = 8'd0;
+reg  [7:0] bd_r = 8'd0, bd_d = 8'd0;		// backdrop for the line being drawn, and shown
 reg  [9:0] irq_line = 10'd0;
 reg  [7:0] l_ctrl  [0:2];				// bits 1-0 depth, 2 bitmap, 3 16x16 tiles, 5-4 map width, 7-6 map height
 reg  [7:0] l_opt   [0:2];				// bits 3-0 bitmap palette offset, 4 line scroll table on
@@ -816,6 +817,7 @@ always @(posedge clk) begin
 		r_line <= r_start_line;
 		r_half <= r_start_line[0];
 		r_hi <= (r_start_line == 10'd0) ? ctrl[7] : hires;
+		bd_r <= backdrop;
 		r_layer <= 2'd0;
 		r_spr <= ctrl[3];
 		ph <= P_LSEL;
@@ -868,7 +870,7 @@ always @(posedge clk) begin
 			2'd2:    pb_idx <= d_y[7:0];
 			2'd3:    pb_idx <= 8'hE0;			// red
 			default: pb_idx <= (m_sv && m_sp >= m_lv) ? sbb_q[7:0] :
-			                   (m_lv != 2'd0) ? lbb_q[7:0] : backdrop;
+			                   (m_lv != 2'd0) ? lbb_q[7:0] : bd_d;
 		endcase
 	end
 
@@ -896,6 +898,7 @@ always @(posedge clk) begin
 		if (line_end) begin
 			h <= 10'd0;
 			v <= nv;
+			bd_d <= bd_r;
 			if (last_line) hires <= next_hires;
 			if (nv == VA) vblank_irq <= 1'b1;
 			if (nv == irq_line) raster_irq <= 1'b1;

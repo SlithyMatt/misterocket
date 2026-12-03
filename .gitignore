@@ -44,3 +44,5 @@ sim/frame.ppm
 sim/hello.ppm
 *.R88
 sim/top.bmp
+sim/video.ppm
+sim/video_hires.ppm

@@ -8,7 +8,9 @@
 #                 SDRAM self-test), with stand-ins for hps_io and video_mixer
 #   make vdp      tb_vdp: the VDP alone, every pixel of frames in both modes
 #                 against a reference model (tiles, bitmaps, sprites)
-#   make demo     assemble demo/hello.asm into demo/hello.R88 (not tracked in git)
+#   make video    tb_video: the video demo (demo/video.asm): the sky gradient,
+#                 the rocket, and switching to 640x480 and back
+#   make demo     assemble the demos into demo/*.R88 (not tracked in git)
 #   make clean
 
 R88 := ../rtl/rocket88
@@ -18,7 +20,7 @@ RTL := ../rtl/mr_core.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv ../rtl/mr_input.sv
 HARNESS := harness.sv sdram_model.sv
 INC := ../sdk/misterocket.inc
 
-.PHONY: all core hello bringup top vdp demo clean
+.PHONY: all core hello bringup top vdp video demo clean
 all: core hello
 
 core: build/tb_core.vvp test_prog.mem
@@ -27,8 +29,8 @@ core: build/tb_core.vvp test_prog.mem
 hello: build/tb_hello.vvp build/hello.R88
 	vvp -n build/tb_hello.vvp
 
-demo: build/hello.R88
-	cp build/hello.R88 ../demo/hello.R88
+demo: build/hello.R88 build/video.R88
+	cp build/hello.R88 build/video.R88 ../demo/
 
 $(R88ASM): $(R88)/tools/r88asm/r88asm.c
 	mkdir -p build
@@ -72,5 +74,15 @@ build/tb_hello.vvp: tb_hello.sv $(HARNESS) $(RTL) $(CPU)
 	mkdir -p build
 	iverilog -g2012 -DSIMULATION -s tb_hello -o $@ tb_hello.sv $(HARNESS) $(RTL) $(CPU)
 
+video: build/tb_video.vvp build/video.R88
+	vvp -n build/tb_video.vvp
+
+build/video.R88: ../demo/video.asm ../sdk/font8x8.asm $(INC) $(R88ASM)
+	$(R88ASM) -o $@ -l build/video.lst $(INC) ../demo/video.asm ../sdk/font8x8.asm
+
+build/tb_video.vvp: tb_video.sv $(HARNESS) $(RTL) $(CPU)
+	mkdir -p build
+	iverilog -g2012 -DSIMULATION -s tb_video -o $@ tb_video.sv $(HARNESS) $(RTL) $(CPU)
+
 clean:
-	rm -rf build test_prog.mem frame.ppm hello.ppm
+	rm -rf build test_prog.mem frame.ppm hello.ppm video.ppm video_hires.ppm

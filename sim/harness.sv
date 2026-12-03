@@ -161,11 +161,14 @@ always @(posedge clk) begin
 end
 
 // ---------------------------------------------------------------------------
-// Frame capture: the most recent complete frame
+// Frame capture: the most recent complete frame, 320x240 or 640x480, as
+// lw x lh pixels in `last`
 // ---------------------------------------------------------------------------
-localparam W = 320, H = 240;
+localparam W = 640, H = 480;
 reg [23:0] cur  [0:W*H-1];
 reg [23:0] last [0:W*H-1];
+integer lw = 320, lh = 240;
+integer fsize;
 integer px = 0;
 integer frames = 0;
 reg old_vblank = 1'b1;
@@ -177,8 +180,11 @@ always @(posedge clk) begin
 			px = px + 1;
 		end
 		if (VBlank && !old_vblank) begin
-			if (px == W*H) begin
-				for (k = 0; k < W*H; k = k + 1) last[k] = cur[k];
+			fsize = hires ? 640*480 : 320*240;
+			if (px == fsize) begin
+				for (k = 0; k < fsize; k = k + 1) last[k] = cur[k];
+				lw = hires ? 640 : 320;
+				lh = hires ? 480 : 240;
 				frames = frames + 1;
 			end
 			else if (frames > 0 || px != 0) $display("note: partial frame of %0d pixels", px);
@@ -192,8 +198,8 @@ task save_ppm(input [8*64-1:0] name);
 	integer fd, n;
 	begin
 		fd = $fopen(name, "w");
-		$fwrite(fd, "P3\n%0d %0d\n255\n", W, H);
-		for (n = 0; n < W * H; n = n + 1)
+		$fwrite(fd, "P3\n%0d %0d\n255\n", lw, lh);
+		for (n = 0; n < lw * lh; n = n + 1)
 			$fwrite(fd, "%0d %0d %0d\n", last[n][23:16], last[n][15:8], last[n][7:0]);
 		$fclose(fd);
 	end
