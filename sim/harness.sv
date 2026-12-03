@@ -61,7 +61,8 @@ mr_core dut (
 	.R(R), .G(G), .B(B),
 	.HSync(HSync), .VSync(VSync), .HBlank(HBlank), .VBlank(VBlank),
 	.loaded(loaded),
-	.running(running)
+	.running(running),
+	.dbg_on(1'b0)
 );
 
 wire        SDRAM_CLK, SDRAM_CKE, SDRAM_nCS, SDRAM_nRAS, SDRAM_nCAS, SDRAM_nWE;

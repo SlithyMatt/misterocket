@@ -67,6 +67,7 @@ localparam CONF_STR = {
 	"-;",
 	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"O[5:3],Scandoubler Fx,None,HQ2x,CRT 25%,CRT 50%,CRT 75%;",
+	"O[6],Debug info,On,Off;",
 	"-;",
 	"T[0],Reset;",
 	"R[0],Reset and close OSD;",
@@ -181,7 +182,9 @@ mr_core core
 	.HSync(HSync), .VSync(VSync), .HBlank(HBlank), .VBlank(VBlank),
 
 	.loaded(loaded),
-	.running(running)
+	.running(running),
+
+	.dbg_on(~status[6])
 );
 
 mr_sdram sdram

@@ -3,6 +3,7 @@
 #   make          run both testbenches
 #   make core     tb_core: the core test program (sim/test_prog.asm)
 #   make hello    tb_hello: the Hello, World! demo (demo/hello.asm)
+#   make bringup  tb_bringup: the bring-up test (demo/bringup.asm)
 #   make top      tb_top: the whole emu module from power-on (video output,
 #                 SDRAM self-test), with stand-ins for hps_io and video_mixer
 #   make demo     assemble demo/hello.asm into demo/hello.R88 (not tracked in git)
@@ -15,7 +16,7 @@ RTL := ../rtl/mr_core.sv ../rtl/mr_vdp.sv ../rtl/mr_input.sv ../rtl/mr_sdram.sv
 HARNESS := harness.sv sdram_model.sv
 INC := ../sdk/misterocket.inc
 
-.PHONY: all core hello top demo clean
+.PHONY: all core hello bringup top demo clean
 all: core hello
 
 core: build/tb_core.vvp test_prog.mem
@@ -41,12 +42,22 @@ build/tb_core.vvp: tb_core.sv $(HARNESS) $(RTL) $(CPU)
 	mkdir -p build
 	iverilog -g2012 -DSIMULATION -s tb_core -o $@ tb_core.sv $(HARNESS) $(RTL) $(CPU)
 
+bringup: build/tb_bringup.vvp build/bringup.R88
+	vvp -n build/tb_bringup.vvp
+
 top: build/tb_top.vvp
 	vvp -n build/tb_top.vvp
 
 build/tb_top.vvp: tb_top.sv pll_sim.v top_stubs.sv sdram_model.sv ../MiSTeRocket.sv $(RTL) $(CPU)
 	mkdir -p build
 	iverilog -g2012 -DSIMULATION -I.. -s tb_top -o $@ tb_top.sv pll_sim.v top_stubs.sv sdram_model.sv ../MiSTeRocket.sv $(RTL) $(CPU)
+
+build/bringup.R88: ../demo/bringup.asm $(INC) $(R88ASM)
+	$(R88ASM) -o $@ -l build/bringup.lst $(INC) ../demo/bringup.asm
+
+build/tb_bringup.vvp: tb_bringup.sv $(HARNESS) $(RTL) $(CPU)
+	mkdir -p build
+	iverilog -g2012 -DSIMULATION -s tb_bringup -o $@ tb_bringup.sv $(HARNESS) $(RTL) $(CPU)
 
 build/tb_hello.vvp: tb_hello.sv $(HARNESS) $(RTL) $(CPU)
 	mkdir -p build

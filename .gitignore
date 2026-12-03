@@ -43,3 +43,4 @@ sim/test_prog.mem
 sim/frame.ppm
 sim/hello.ppm
 *.R88
+sim/top.bmp

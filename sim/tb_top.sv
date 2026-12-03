@@ -63,10 +63,33 @@ integer errors = 0;
 reg     old_vs = 1'b0, old_de = 1'b0;
 reg [23:0] first_lit = 24'd0, mid = 24'd0;
 
+// The current frame's pixels, and save_bmp to write them out
+reg [23:0] pic [0:320*240-1];
+
+task save_bmp(input [8*64-1:0] name);
+	integer f, x, y, i;
+	reg [31:0] hdr [0:12];
+	begin
+		f = $fopen(name, "wb");
+		// BITMAPFILEHEADER + BITMAPINFOHEADER, 24 bits, bottom-up rows
+		$fwrite(f, "BM");
+		hdr[0] = 54 + 320 * 240 * 3; hdr[1] = 0; hdr[2] = 54; hdr[3] = 40;
+		hdr[4] = 320; hdr[5] = 240; hdr[6] = 32'h0018_0001; hdr[7] = 0;
+		hdr[8] = 320 * 240 * 3; hdr[9] = 2835; hdr[10] = 2835; hdr[11] = 0; hdr[12] = 0;
+		for (i = 0; i < 13; i = i + 1)
+			$fwrite(f, "%c%c%c%c", hdr[i][7:0], hdr[i][15:8], hdr[i][23:16], hdr[i][31:24]);
+		for (y = 239; y >= 0; y = y - 1)
+			for (x = 0; x < 320; x = x + 1)
+				$fwrite(f, "%c%c%c", pic[y * 320 + x][7:0], pic[y * 320 + x][15:8], pic[y * 320 + x][23:16]);
+		$fclose(f);
+	end
+endtask
+
 always @(posedge clk_video) if (ce_pixel) begin
 	old_vs <= vga_vs;
 	old_de <= vga_de;
 	if (vga_de) begin
+		if (px < 320 * 240) pic[px] = {vga_r, vga_g, vga_b};
 		px = px + 1;
 		line_px = line_px + 1;
 		if ({vga_r, vga_g, vga_b} != 24'd0) begin
@@ -81,6 +104,7 @@ always @(posedge clk_video) if (ce_pixel) begin
 		line_px = 0;
 	end
 	if (!old_vs && vga_vs) begin
+		if (frame == 3) save_bmp("top.bmp");
 		$display("frame %0d at %0t: %0d visible pixels in %0d lines (widest %0d), %0d not black, first %h, (200,120) %h",
 			frame, $realtime, px, lines, max_line_px, lit, first_lit, mid);
 		if (frame >= 1) begin
