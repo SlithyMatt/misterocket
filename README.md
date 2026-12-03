@@ -3,7 +3,7 @@ Original Rocket88-based gaming core for the MiSTer
 
 MiSTeRocket is a bare-metal game console core for the MiSTer (DE10-Nano) built around the [ROCKET88](https://github.com/SlithyMatt/rocket88) 8-bit CPU. It has no boot ROM and no resident OS. Each program is loaded from the OSD into memory at a fixed address, execution begins at CPU address $0000, and the program brings its own kernel.
 
-Planned hardware: 32 MB of banked SDRAM, a tile/sprite video processor with 240p and 480p modes, 16-voice PSG + 8-voice FM + 8-channel PCM stereo audio, DMA, up to 6 controllers plus keyboard and mouse, and save data backed by the SD card.
+Planned hardware: 32 MB of banked SDRAM, a tile/sprite video processor with 240p and 480p modes, 16-voice PSG + 8-voice FM + 8-channel PCM stereo audio, DMA, up to 6 controllers plus keyboard and mouse, save data backed by the SD card, and an optional timer for NMI.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the draft design.
 
@@ -15,7 +15,7 @@ git clone --recursive https://github.com/SlithyMatt/misterocket.git
 or, in an existing clone, run `git submodule update --init`.
 
 ## Status
-Phase 1 (bring-up) is implemented and passes simulation; it has not yet been built or run on hardware. The CPU, the 8-slot MMU over 32 MB SDRAM, the program loader, a 320×240 8 bpp bitmap with a 256-color palette, frame interrupts, 6 controllers and the keyboard all work. [docs/IO.md](docs/IO.md) is the programmer's reference for what exists now.
+Phase 1 (bring-up) is complete and runs on hardware. The CPU, the 8-slot MMU over 32 MB SDRAM, the program loader, a 320×240 8 bpp bitmap with a 256-color palette, frame interrupts, 6 controllers and the keyboard all work. [docs/IO.md](docs/IO.md) is the programmer's reference for what exists now.
 
 ## Building
 Open `MiSTeRocket.qpf` in Quartus Prime 17.0.x (the MiSTer standard) and compile. The output is `output_files/MiSTeRocket.rbf`, and after each successful compile [rbf_date.tcl](rbf_date.tcl) also copies it to `output_files/MiSTeRocket_YYYYMMDD.rbf`, the dated name MiSTer expects. Copy the dated file to `_Console` on the MiSTer's SD card, and put `.R88` programs in `games/MiSTeRocket`.

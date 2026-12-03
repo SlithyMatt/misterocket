@@ -66,7 +66,7 @@ ROCKET88 runs one microcode step per clock, and a typical instruction takes 2 cy
 
 | Region | Size | Technology | Notes |
 |--------|------|-----------|-------|
-| Main RAM | 32 MB | SDRAM | The program image is loaded at physical address 0. Everything after it is free RAM. |
+| Main RAM | 32 MB | SDRAM | The program image is loaded at physical address 0. Everything after it is free RAM. 32 MB is the standard MiSTer module and also the cap: larger modules work, but only their first 32 MB is used. |
 | VRAM | 128 KB *(TBD)* | BRAM | Tiles, maps, bitmaps and sprite graphics. It is dual-ported, so the VDP never waits. |
 | Sprite attribute table | 1 KB | BRAM | 128 sprites × 8 bytes |
 | Palette | 1 KB | BRAM | 256 colors × RGB888, at a 4-byte stride |
@@ -96,7 +96,6 @@ Page number encoding:
 | Page | Selects |
 |------|---------|
 | $0000-$0FFF | SDRAM, 8 KB pages (32 MB) |
-| $1000-$3FFF | Reserved for 64/128 MB SDRAM modules |
 | $8000-$800F | VRAM (16 × 8 KB) |
 | $8100-$810F | Save RAM (16 × 8 KB) |
 | $8200 | Sprite attribute table (1 KB) + palette (1 KB), mirrored to fill the 8 KB |
@@ -211,14 +210,14 @@ These are the registers; their bit-level layout will be documented in `docs/IO.m
 | Range | Block |
 |-------|-------|
 | $FE00-$FE0F | MMU: 8 × 16-bit slot page registers |
-| $FE10-$FE1F | System: core ID/version, IRQ status/enable, NMI source, frame counter, random-number source |
+| $FE10-$FE1F | System: core ID/version, IRQ status/enable, NMI timer, frame counter, random-number source |
 | $FE20-$FE3F | DMA |
 | $FE40-$FE7F | VDP: mode, layer configs, scrolls, raster line, status |
 | $FE80-$FEBF | APU: PSG and PCM use indexed register access (voice select + data); FM uses the jt51 address/data pair |
 | $FEC0-$FEDF | Input: controllers, analog, keyboard FIFO, mouse |
 | $FEE0-$FEFF | Reserved / debug (for example, a write port that shows a byte in the OSD status) |
 
-**Interrupts:** IRQ is the OR of the enabled sources (frame, raster, DMA done, PCM end, keyboard, timer). NMI is reserved for a programmable timer or left unused *(TBD)*.
+**Interrupts:** IRQ is the OR of the enabled sources (frame, raster, DMA done, PCM end, keyboard, timer). NMI comes only from an optional programmable timer: a program sets an interval and starts it, and the timer then raises NMI each time the interval elapses. The timer is stopped after reset, so a program that never starts it never sees an NMI.
 
 ---
 
@@ -268,9 +267,9 @@ misterocket/
 | FM | YM2151-compatible, using jt51 |
 | Program files | `.R88`, raw binary, loaded at physical address 0 and entered at $0000 |
 | CPU interface | `clkEn` + split data bus, changed in the rocket88 repo itself |
+| SDRAM | 32 MB, the standard module, and capped there: larger modules work, but only their first 32 MB is used |
+| NMI | Driven only by an optional programmable interval timer, which is stopped after reset |
 
 ## 14. Open Questions
 
-- **Minimum SDRAM:** require 32 MB (standard) and use the larger modules when present?
-- **Saving:** save only from the OSD, or also automatically when the OSD opens?
-- **NMI:** leave it unused, or connect it to a programmable timer?
+- **Saving:** Save RAM lives in the core and only reaches the `.sav` file on the SD card when the core writes it back. Should that happen only when the user picks a **Save** item in the OSD, or also automatically each time the OSD is opened (the "autosave" option many MiSTer console cores offer)?
