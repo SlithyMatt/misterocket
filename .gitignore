@@ -46,3 +46,7 @@ sim/hello.ppm
 sim/top.bmp
 sim/video.ppm
 sim/video_hires.ppm
+sim/audio.raw
+sim/jt51.raw
+sim/jt51_cmd.txt
+sim/transcript

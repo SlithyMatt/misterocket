@@ -1,6 +1,6 @@
 # MiSTeRocket Programmer's Reference
 
-This covers the hardware implemented so far (phase 1, and phase 2 as it is built). [ARCHITECTURE.md](ARCHITECTURE.md) describes the full planned design. Register names match [sdk/misterocket.inc](../sdk/misterocket.inc).
+This covers the hardware implemented so far (phases 1 to 3: the system, video and audio). [ARCHITECTURE.md](ARCHITECTURE.md) describes the full planned design. Register names match [sdk/misterocket.inc](../sdk/misterocket.inc).
 
 ## Program Files and Boot
 A program is a raw binary with the extension `.R88`, loaded from the OSD with **Load Program**. Byte 0 of the file goes to SDRAM address 0, and every later byte goes to the SDRAM address equal to its file offset, up to 32 MB.
@@ -106,6 +106,42 @@ Each line shows at most **64 sprites**, the first 64 in number order that cross 
 ### Timing of Changes
 The hardware draws each line during the line before it, taking the registers (VID_BACKDROP included) when it starts, so a register change shows from the second line after the one where it was made. To change something from line *L* on, for a split screen for example, set VID_IRQ_LINE to *L* − 2 and make the change in the raster interrupt handler.
 
+## Audio
+Three sources are mixed into 16-bit stereo at 48828 Hz (100 MHz ÷ 2048):
+* the **PSG**, 16 simple voices;
+* **FM**, a Yamaha YM2151 (OPM), 8 voices of 4-operator FM;
+* **PCM**, 8 channels that play samples straight from SDRAM.
+
+Each group has a volume in the mixer (MIX_PSG, MIX_FM, MIX_PCM: the group's level × volume ÷ 256, $FF at reset), and the sum is saturated to 16 bits. When no program is running the output is silent. At reset every PSG voice and PCM channel is silent, and the YM2151 is reset.
+
+### PSG
+Each voice has a 16-bit frequency, a waveform, a 6-bit volume and a left and right enable. Choose a voice with PSG_SEL, then set its registers. A voice plays at frequency × 48828 ÷ 65536 Hz, about 0.745 Hz per step, so A440 is 590. These are the same waveforms and frequency scale as the Rocket88 Computer's four voices.
+
+| Waveform (PSG_WAVE) | Shape |
+|---|---|
+| 0 | Pulse: high for PSG_WIDTH/256 of each cycle ($80, a square wave, at reset) |
+| 1 | Sawtooth |
+| 2 | Triangle |
+| 3 | Noise: a new random level each half cycle, so the frequency sets its pitch |
+
+A voice's level is its waveform (−128 to 127) × its volume (0-63), so one voice at full volume reaches about a quarter of full scale. A voice with neither enable bit set is silent.
+
+### FM
+The YM2151 is [jt51](https://github.com/jotego/jt51), clocked at 3.579545 MHz like most arcade boards and the X68000, so existing patches, music drivers and register knowledge carry over. Write a register number to FM_ADDR, then its value to FM_DATA. After writing FM_DATA, wait until FM_STATUS bit 7 (busy) is clear, about 18 µs (some 220 CPU cycles), before writing data again. Its two timers can raise IRQ_STATUS bit 4; set and clear them through the YM2151's register $14 as usual, and read their flags in FM_STATUS bits 0-1.
+
+### PCM
+Each channel plays signed samples from SDRAM, 8 bits (one byte each) or 16 bits (two bytes, low byte first, starting at an even address). Choose a channel with PCM_SEL, then set its registers:
+* PCM_START: the physical SDRAM byte address of the first sample (a file loaded at address 0 has its byte *n* at address *n*);
+* PCM_LEN: the number of samples;
+* PCM_LOOP: the sample to go back to when a looping channel reaches its end;
+* PCM_PITCH: samples to advance for each output sample, in 4.12 fixed point. $1000 plays at 48828 Hz; a sample recorded at rate *r* plays at its own pitch with *r* × 4096 ÷ 48828, so $073A for 22050 Hz and $029F for 8000 Hz. The highest is $FFFF, almost 16 times;
+* PCM_VOL_L, PCM_VOL_R: 0-255, where 255 plays the sample at almost full scale;
+* PCM_CTRL: write with bit 0 set to start playing from the first sample, with bit 1 set to loop and bit 2 set for 16-bit samples. Write 0 to stop. Bit 0 reads 1 while the channel plays.
+
+Each time a channel reaches its end, its bit in PCM_END is set, which raises IRQ_STATUS bit 3. A channel that doesn't loop then stops; one that loops carries on from PCM_LOOP. A loop point at or past the end means no loop. Since the registers are read as the channel plays, a program can stream a long sound through a looping buffer, refilling the half that has just played each time the end flag comes up, or change the pitch and volume as it plays.
+
+Samples are not interpolated: each output sample is the nearest earlier input sample, as on the Amiga. A channel fetches one sample per output sample, at most 8 SDRAM reads every 20 µs in all. These take turns with the CPU, so a CPU access to SDRAM now and then waits up to 7 clocks; the CPU's average speed is not measurably changed.
+
 ## I/O Registers
 Unlisted addresses in the I/O page read as 0, and writes to them are ignored.
 
@@ -126,7 +162,7 @@ A page change takes effect on the next access. Code running in a slot can remap 
 | $FE13 | FRAME_H | R | Frame counter, high byte, as latched by the last FRAME_L read |
 | $FE14 | RANDOM | R | Pseudo-random byte from a free-running 16-bit LFSR |
 | $FE15-$FE17 | LOAD_SIZE | R | Size of the loaded file in bytes, low byte first |
-| $FE18 | IRQ_STATUS | R/W | Bit 0: frame (set at the start of vertical blank; write 1 to clear). Bit 1: keyboard (set while the keyboard FIFO has data; cleared by reading it). Bit 2: raster (set at the start of line VID_IRQ_LINE; write 1 to clear). |
+| $FE18 | IRQ_STATUS | R/W | Bit 0: frame (set at the start of vertical blank; write 1 to clear). Bit 1: keyboard (set while the keyboard FIFO has data; cleared by reading it). Bit 2: raster (set at the start of line VID_IRQ_LINE; write 1 to clear). Bit 3: PCM (set while any PCM_END bit is set; cleared there). Bit 4: FM (set while a YM2151 timer flag is set with its interrupt enabled; cleared in the YM2151's register $14). |
 | $FE19 | IRQ_ENABLE | R/W | The same bits. IRQ is requested while IRQ_STATUS & IRQ_ENABLE is non-zero. 0 at reset. |
 
 The frame counter counts vertical blanks since the program started.
@@ -148,6 +184,30 @@ The frame counter counts vertical blanks since the program started.
 | $FE5C + $10×*n* | L*n*_LSCROLL | R/W | 3 bytes: VRAM address of the line scroll table |
 
 Every register is 0 at reset unless stated. Multi-byte registers are low byte first.
+
+### Audio
+| Address | Name | R/W | Contents |
+|---------|------|-----|----------|
+| $FE80 | PSG_SEL | R/W | Voice for $FE81-$FE85 (0-15) |
+| $FE81-$FE82 | PSG_FREQ | R/W | Frequency, low byte first |
+| $FE83 | PSG_VOL | R/W | Bits 5-0: volume. Bit 6: left on. Bit 7: right on. |
+| $FE84 | PSG_WAVE | R/W | Bits 1-0: 0 pulse, 1 sawtooth, 2 triangle, 3 noise |
+| $FE85 | PSG_WIDTH | R/W | Pulse width: high while the top byte of the voice's phase is below this. $80 at reset. |
+| $FE88 | MIX_PSG | R/W | PSG volume ($FF at reset) |
+| $FE89 | MIX_FM | R/W | FM volume ($FF at reset) |
+| $FE8A | MIX_PCM | R/W | PCM volume ($FF at reset) |
+| $FE8C | FM_ADDR | W | YM2151 register number |
+| $FE8C | FM_STATUS | R | Bit 7: busy. Bit 1: timer B flag. Bit 0: timer A flag. (Also at $FE8D.) |
+| $FE8D | FM_DATA | W | YM2151 register data |
+| $FE90 | PCM_SEL | R/W | Channel for $FE91-$FE9E (0-7) |
+| $FE91-$FE93 | PCM_START | R/W | SDRAM byte address of the first sample, low byte first |
+| $FE94-$FE96 | PCM_LEN | R/W | Length in samples |
+| $FE97-$FE99 | PCM_LOOP | R/W | Sample to loop back to |
+| $FE9A-$FE9B | PCM_PITCH | R/W | Step per output sample, 4.12 fixed point ($1000 at reset) |
+| $FE9C | PCM_VOL_L | R/W | Left volume |
+| $FE9D | PCM_VOL_R | R/W | Right volume |
+| $FE9E | PCM_CTRL | R/W | Bit 0: play (write 1 to start from the first sample, 0 to stop; reads 1 while playing). Bit 1: loop. Bit 2: 16-bit samples. |
+| $FE9F | PCM_END | R/W | Bit *n*: channel *n* reached its end. Write 1 to clear. |
 
 ### Input
 | Address | Name | R/W | Contents |

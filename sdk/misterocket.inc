@@ -33,6 +33,8 @@ IRQ_ENABLE      = $FE19
 IRQ_FRAME       = %00000001     ; write 1 to IRQ_STATUS to clear
 IRQ_KEYBOARD    = %00000010     ; set while the keyboard FIFO has data
 IRQ_RASTER      = %00000100     ; write 1 to IRQ_STATUS to clear
+IRQ_PCM         = %00001000     ; set while PCM_END is non-zero
+IRQ_FM          = %00010000     ; set while a YM2151 timer flag is set (enabled in its register $14)
 
 ; ---------------------------------------------------------------------------
 ; Video
@@ -103,6 +105,41 @@ SPR_ON          = %10000000
 
 SCREEN_WIDTH    = 320
 SCREEN_HEIGHT   = 240
+
+; ---------------------------------------------------------------------------
+; Audio
+; ---------------------------------------------------------------------------
+PSG_SEL         = $FE80         ; voice for the next five registers (0-15)
+PSG_FREQ        = $FE81         ; 2 bytes; plays at frequency * 0.745 Hz (A440 = 590)
+PSG_VOL         = $FE83         ; bits 5-0 volume, 6 left on, 7 right on
+PSG_WAVE        = $FE84
+PSG_WIDTH       = $FE85         ; pulse width ($80 = square)
+MIX_PSG         = $FE88         ; group volumes ($FF = full)
+MIX_FM          = $FE89
+MIX_PCM         = $FE8A
+FM_ADDR         = $FE8C         ; YM2151 register number
+FM_STATUS       = $FE8C         ; read: bit 7 busy, bits 1-0 timer flags
+FM_DATA         = $FE8D         ; YM2151 register data
+PCM_SEL         = $FE90         ; channel for the next registers (0-7)
+PCM_START       = $FE91         ; 3 bytes, SDRAM byte address
+PCM_LEN         = $FE94         ; 3 bytes, length in samples
+PCM_LOOP        = $FE97         ; 3 bytes, sample to loop back to
+PCM_PITCH       = $FE9A         ; 2 bytes, 4.12 step per output sample ($1000 = 48828 Hz)
+PCM_VOL_L       = $FE9C
+PCM_VOL_R       = $FE9D
+PCM_CTRL        = $FE9E
+PCM_END         = $FE9F         ; bit n: channel n ended (write 1 to clear)
+
+PSG_LEFT        = %01000000     ; PSG_VOL
+PSG_RIGHT       = %10000000
+WAVE_PULSE      = 0             ; PSG_WAVE
+WAVE_SAW        = 1
+WAVE_TRIANGLE   = 2
+WAVE_NOISE      = 3
+FM_BUSY         = %10000000     ; FM_STATUS
+PCM_PLAY        = %00000001     ; PCM_CTRL
+PCM_REPEAT      = %00000010     ; loop from PCM_LOOP at the end
+PCM_16BIT       = %00000100
 
 ; ---------------------------------------------------------------------------
 ; Input

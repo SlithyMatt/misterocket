@@ -10,17 +10,22 @@
 #                 against a reference model (tiles, bitmaps, sprites)
 #   make video    tb_video: the video demo (demo/video.asm): the sky gradient,
 #                 the rocket, and switching to 640x480 and back
+#   make apu      tb_apu: the APU alone, every output sample against a
+#                 reference model (PSG, PCM, mixer), and the FM
+#   make audio    tb_audio: the sound demo (demo/audio.asm) on the whole core;
+#                 writes its output to audio.raw
 #   make demo     assemble the demos into demo/*.R88 (not tracked in git)
 #   make clean
 
 R88 := ../rtl/rocket88
 R88ASM := build/r88asm
 CPU := $(R88)/verilog/Rocket88.v $(wildcard $(R88)/verilog/r88_*.v)
-RTL := ../rtl/mr_core.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv ../rtl/mr_input.sv ../rtl/mr_sdram.sv
+JT51 := $(wildcard ../rtl/jt51/hdl/jt51*.v)
+RTL := ../rtl/mr_core.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv ../rtl/mr_input.sv ../rtl/mr_sdram.sv ../rtl/mr_apu.sv $(JT51)
 HARNESS := harness.sv sdram_model.sv
 INC := ../sdk/misterocket.inc
 
-.PHONY: all core hello bringup top vdp video demo clean
+.PHONY: all core hello bringup top vdp video apu audio demo clean
 all: core hello
 
 core: build/tb_core.vvp test_prog.mem
@@ -29,8 +34,8 @@ core: build/tb_core.vvp test_prog.mem
 hello: build/tb_hello.vvp build/hello.R88
 	vvp -n build/tb_hello.vvp
 
-demo: build/hello.R88 build/video.R88
-	cp build/hello.R88 build/video.R88 ../demo/
+demo: build/hello.R88 build/video.R88 build/audio.R88
+	cp build/hello.R88 build/video.R88 build/audio.R88 ../demo/
 
 $(R88ASM): $(R88)/tools/r88asm/r88asm.c
 	mkdir -p build
@@ -84,5 +89,22 @@ build/tb_video.vvp: tb_video.sv $(HARNESS) $(RTL) $(CPU)
 	mkdir -p build
 	iverilog -g2012 -DSIMULATION -s tb_video -o $@ tb_video.sv $(HARNESS) $(RTL) $(CPU)
 
+apu: build/tb_apu.vvp
+	vvp -n build/tb_apu.vvp
+
+build/tb_apu.vvp: tb_apu.sv ../rtl/mr_apu.sv $(JT51)
+	mkdir -p build
+	iverilog -g2012 -DSIMULATION -s tb_apu -o $@ tb_apu.sv ../rtl/mr_apu.sv $(JT51)
+
+audio: build/tb_audio.vvp build/audio.R88
+	vvp -n build/tb_audio.vvp
+
+build/audio.R88: ../demo/audio.asm ../sdk/font8x8.asm $(INC) $(R88ASM)
+	$(R88ASM) -o $@ -l build/audio.lst $(INC) ../demo/audio.asm ../sdk/font8x8.asm
+
+build/tb_audio.vvp: tb_audio.sv $(HARNESS) $(RTL) $(CPU)
+	mkdir -p build
+	iverilog -g2012 -DSIMULATION -s tb_audio -o $@ tb_audio.sv $(HARNESS) $(RTL) $(CPU)
+
 clean:
-	rm -rf build test_prog.mem frame.ppm hello.ppm video.ppm video_hires.ppm
+	rm -rf build test_prog.mem frame.ppm hello.ppm video.ppm video_hires.ppm audio.raw jt51.raw

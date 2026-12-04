@@ -32,6 +32,8 @@ reg  [10:0] ps2_key = 11'd0;
 wire        sd_ready, sd_start, sd_we, sd_busy, sd_done;
 wire [24:0] sd_addr;
 wire  [7:0] sd_wdata, sd_rdata;
+wire [15:0] sd_rword;
+wire [15:0] audio_l, audio_r;
 
 wire        ce_pix, HSync, VSync, HBlank, VBlank;
 wire  [7:0] R, G, B;
@@ -55,11 +57,14 @@ mr_core dut (
 	.sd_addr(sd_addr),
 	.sd_wdata(sd_wdata),
 	.sd_rdata(sd_rdata),
+	.sd_rword(sd_rword),
 	.sd_busy(sd_busy),
 	.sd_done(sd_done),
 	.ce_pix(ce_pix),
 	.R(R), .G(G), .B(B),
 	.HSync(HSync), .VSync(VSync), .HBlank(HBlank), .VBlank(VBlank),
+	.audio_l(audio_l),
+	.audio_r(audio_r),
 	.loaded(loaded),
 	.running(running),
 	.hires(hires)
@@ -80,6 +85,7 @@ mr_sdram #(.INIT_WAIT(15'd500)) sdram (
 	.addr(sd_addr),
 	.wdata(sd_wdata),
 	.rdata(sd_rdata),
+	.rword(sd_rword),
 	.busy(sd_busy),
 	.done(sd_done),
 	.SDRAM_CLK(SDRAM_CLK),

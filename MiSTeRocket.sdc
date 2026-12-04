@@ -36,3 +36,11 @@ set_multicycle_path -from $cpu_src -to $cpu_regs -hold -end 2
 
 set_multicycle_path -from $cpu_src -to $cpu_dest -setup -end 2
 set_multicycle_path -from $cpu_src -to $cpu_dest -hold -end 1
+
+# jt51 (the YM2151) runs on clk_sys with clock enables at 3.58 MHz and half
+# that. Its phase generator's registers are all enabled by the slower one
+# (every 56 clocks or so), and the registers feeding them change only on
+# those enables too, so paths into it have 2 clocks.
+set fm_pg [get_registers {*|jt51:fm|jt51_pg:u_pg|*}]
+set_multicycle_path -to $fm_pg -setup -end 2
+set_multicycle_path -to $fm_pg -hold -end 1

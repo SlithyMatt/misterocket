@@ -1,8 +1,9 @@
 // MiSTeRocket - core
 //
 // ROCKET88 CPU, bus and MMU, system registers, interrupts, program loader,
-// and the VDP and input blocks. Everything runs on one 100 MHz clock; this
-// module has no MiSTer framework dependencies so it can be simulated alone.
+// and the VDP, input and audio blocks. Everything runs on one 100 MHz
+// clock; this module has no MiSTer framework dependencies so it can be
+// simulated alone.
 //
 // ---------------------------------------------------------------------------
 // CPU bus timing
@@ -61,6 +62,7 @@ module mr_core (
 	output     [24:0] sd_addr,
 	output      [7:0] sd_wdata,
 	input       [7:0] sd_rdata,
+	input      [15:0] sd_rword,			// the whole word of the last read
 	input             sd_busy,
 	input             sd_done,
 
@@ -68,6 +70,10 @@ module mr_core (
 	output            ce_pix,
 	output      [7:0] R, G, B,
 	output            HSync, VSync, HBlank, VBlank,
+
+	// Audio, 16-bit signed
+	output     [15:0] audio_l,
+	output     [15:0] audio_r,
 
 	output reg        loaded = 1'b0,		// a program is in memory
 	output            running,			// the CPU is running it
@@ -178,10 +184,10 @@ wire [24:0] rq_sd_addr = {rq_page[11:0], rq_a[12:0]};
 wire [16:0] rq_vdp_addr = rq_palp ? {4'd0, rq_a[12:0]} : {rq_page[3:0], rq_a[12:0]};
 
 // Interrupt and system state (registers described below)
-reg  [2:0] irq_enable = 3'b000;
+reg  [4:0] irq_enable = 5'b00000;
 reg        irq_frame = 1'b0, irq_raster = 1'b0;
-wire       kbd_ready;
-wire [2:0] irq_status = {irq_raster, kbd_ready, irq_frame};
+wire       kbd_ready, pcm_irq, fm_irq;
+wire [4:0] irq_status = {fm_irq, pcm_irq, irq_raster, kbd_ready, irq_frame};
 reg [15:0] frame_cnt = 16'd0;
 reg  [7:0] frame_hi = 8'd0;
 reg [15:0] lfsr = 16'hACE1;
@@ -240,9 +246,24 @@ wire       bist_go = bist_run && !bist_wait && !bist_i[16] && !sd_busy;
 
 wire       ld_go = ld_pend && !sd_busy && sd_ready && !sd_wait && !cpu_sd_direct && !sd_queued && !bist_go;
 
-assign sd_start = cpu_sd_direct || sd_queued_go || ld_go || bist_go;
-assign sd_we    = cpu_sd_direct ? cpu_wr : sd_queued ? rq_wr : bist_go ? !bist_rd : 1'b1;
-assign sd_addr  = cpu_sd_direct ? {cpu_page[11:0], cpu_a[12:0]} : sd_queued ? rq_sd_addr : bist_go ? bist_addr : ld_addr;
+// PCM sample fetches for the APU take the controller when the CPU does not
+// need it: at most 8 reads per audio sample (every 2048 clocks), so a CPU
+// access waits for one now and then, by up to 7 clocks. A fetch never starts
+// at cnt 1, when a CPU access may start directly, so the choice does not
+// depend on the CPU's outputs (which have 2 clocks to settle).
+wire        pcm_req;
+wire [24:0] pcm_addr;
+reg         pcm_active = 1'b0;
+wire        pcm_go = pcm_req && !pcm_active && cpu_run && sd_ready && !sd_busy && (cnt != 4'd1) && !sd_queued;
+wire        pcm_done = pcm_active && sd_done;
+always @(posedge clk) begin
+	if (pcm_go) pcm_active <= 1'b1;
+	else if (sd_done) pcm_active <= 1'b0;
+end
+
+assign sd_start = cpu_sd_direct || sd_queued_go || ld_go || bist_go || pcm_go;
+assign sd_we    = cpu_sd_direct ? cpu_wr : sd_queued ? rq_wr : bist_go ? !bist_rd : !pcm_go;
+assign sd_addr  = cpu_sd_direct ? {cpu_page[11:0], cpu_a[12:0]} : sd_queued ? rq_sd_addr : bist_go ? bist_addr : pcm_go ? pcm_addr : ld_addr;
 assign sd_wdata = cpu_sd_direct ? cpu_dout : sd_queued ? rq_wd : bist_go ? bist_data : ld_data;
 
 always @(posedge clk) begin
@@ -401,7 +422,8 @@ end
 //   $FE14 RANDOM      free-running pseudo-random byte
 //   $FE15-$FE17       LOAD_SIZE, size of the loaded file in bytes (24 bits)
 //   $FE18 IRQ_STATUS  bit 0 frame, bit 2 raster line (write 1 to clear);
-//                     bit 1 keyboard data
+//                     bit 1 keyboard data, bit 3 PCM end, bit 4 FM timer
+//                     (cleared at their sources)
 //   $FE19 IRQ_ENABLE  the same bits; IRQ is requested while (STATUS & ENABLE) != 0
 localparam [7:0] SYS_ID  = 8'h52;
 localparam [7:0] SYS_VER = 8'h01;
@@ -412,7 +434,7 @@ always @(posedge clk) begin
 
 	if (sys_reset) begin
 		for (pi = 0; pi < 8; pi = pi + 1) page[pi] <= 16'(pi);
-		irq_enable <= 3'b000;
+		irq_enable <= 5'b00000;
 		irq_frame <= 1'b0;
 		irq_raster <= 1'b0;
 		frame_cnt <= 16'd0;
@@ -430,12 +452,12 @@ always @(posedge clk) begin
 		end
 		if (io_we && rq_a[7:0] == 8'h18 && rq_wd[0]) irq_frame <= 1'b0;
 		if (io_we && rq_a[7:0] == 8'h18 && rq_wd[2]) irq_raster <= 1'b0;
-		if (io_we && rq_a[7:0] == 8'h19) irq_enable <= rq_wd[2:0];
+		if (io_we && rq_a[7:0] == 8'h19) irq_enable <= rq_wd[4:0];
 		if (io_rd && rq_a[7:0] == 8'h12) frame_hi <= frame_cnt[15:8];
 	end
 end
 
-wire [7:0] vdp_reg_rdata, in_reg_rdata;
+wire [7:0] vdp_reg_rdata, in_reg_rdata, apu_reg_rdata;
 wire [15:0] io_page = page[rq_a[3:1]];
 
 always @(*) begin
@@ -449,9 +471,10 @@ always @(*) begin
 		8'h15: io_rdata = load_size[7:0];
 		8'h16: io_rdata = load_size[15:8];
 		8'h17: io_rdata = load_size[23:16];
-		8'h18: io_rdata = {5'd0, irq_status};
-		8'h19: io_rdata = {5'd0, irq_enable};
+		8'h18: io_rdata = {3'd0, irq_status};
+		8'h19: io_rdata = {3'd0, irq_enable};
 		8'b01??_????: io_rdata = vdp_reg_rdata;
+		8'b10??_????: io_rdata = apu_reg_rdata;
 		8'b11??_????: io_rdata = in_reg_rdata;
 		default: io_rdata = 8'h00;
 	endcase
@@ -500,6 +523,28 @@ mr_input input_regs (
 	.reg_wdata(rq_wd),
 	.reg_rdata(in_reg_rdata),
 	.kbd_ready(kbd_ready)
+);
+
+// ---------------------------------------------------------------------------
+// APU ($FE80-$FEBF)
+// ---------------------------------------------------------------------------
+mr_apu apu (
+	.clk(clk),
+	.reset(sys_reset),
+	.run(cpu_run),
+	.reg_addr(rq_a[5:0]),
+	.reg_we(io_we && rq_a[7:6] == 2'b10),
+	.reg_wdata(rq_wd),
+	.reg_rdata(apu_reg_rdata),
+	.pcm_req(pcm_req),
+	.pcm_addr(pcm_addr),
+	.pcm_ack(pcm_go),
+	.pcm_done(pcm_done),
+	.pcm_word(sd_rword),
+	.pcm_irq(pcm_irq),
+	.fm_irq(fm_irq),
+	.audio_l(audio_l),
+	.audio_r(audio_r)
 );
 
 endmodule

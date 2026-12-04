@@ -38,10 +38,8 @@ assign HDMI_BLACKOUT = 0;
 assign HDMI_BOB_DEINT = 0;
 
 // Audio arrives in phase 3
-assign AUDIO_S = 1;
-assign AUDIO_L = 0;
-assign AUDIO_R = 0;
-assign AUDIO_MIX = 0;
+assign AUDIO_S = 1;			// signed
+assign AUDIO_MIX = 0;		// full stereo
 
 assign LED_DISK = 0;
 assign LED_POWER = 0;
@@ -146,6 +144,7 @@ wire reset = RESET | status[0] | buttons[1];
 wire        sd_ready, sd_start, sd_we, sd_busy, sd_done;
 wire [24:0] sd_addr;
 wire  [7:0] sd_wdata, sd_rdata;
+wire [15:0] sd_rword;
 
 wire        ce_pix, HSync, VSync, HBlank, VBlank;
 wire  [7:0] R, G, B;
@@ -173,12 +172,16 @@ mr_core core
 	.sd_addr(sd_addr),
 	.sd_wdata(sd_wdata),
 	.sd_rdata(sd_rdata),
+	.sd_rword(sd_rword),
 	.sd_busy(sd_busy),
 	.sd_done(sd_done),
 
 	.ce_pix(ce_pix),
 	.R(R), .G(G), .B(B),
 	.HSync(HSync), .VSync(VSync), .HBlank(HBlank), .VBlank(VBlank),
+
+	.audio_l(AUDIO_L),
+	.audio_r(AUDIO_R),
 
 	.loaded(loaded),
 	.running(running),
@@ -195,6 +198,7 @@ mr_sdram sdram
 	.addr(sd_addr),
 	.wdata(sd_wdata),
 	.rdata(sd_rdata),
+	.rword(sd_rword),
 	.busy(sd_busy),
 	.done(sd_done),
 

@@ -164,15 +164,15 @@ Layers are drawn back to front: **backdrop color → Layer 0 → Layer 1 → Lay
 
 ## 6. Audio (APU)
 
-All sources are mixed into **16-bit stereo** and fed to `AUDIO_L/R`. The `sys` framework handles filtering and HDMI/analog output.
+All sources are mixed into **16-bit stereo** at 48828 Hz (`clk_sys` / 2048) and fed to `AUDIO_L/R`. The `sys` framework handles filtering and HDMI/analog output.
 
 | Source | Voices | Description |
 |--------|--------|-------------|
-| **PSG** | 16 | Square (with duty cycle), saw, triangle and noise. 16-bit frequency, 6-bit volume, L/R enable. A superset of the Rocket88 Computer's 4-voice generator. |
+| **PSG** | 16 | Pulse (with a width), saw, triangle and noise. 16-bit frequency, 6-bit volume, L/R enable. A superset of the Rocket88 Computer's 4-voice generator, with the same waveforms and frequency scale. |
 | **FM** | 8 | YM2151-compatible 4-operator FM, using jotego's [jt51](https://github.com/jotego/jt51) (GPL-3.0, so its license is compatible). Programs access it through the usual address/data register pair, so existing YM2151 knowledge and tools carry over. |
-| **PCM** | 8 | Streams samples straight from SDRAM: 8- or 16-bit signed, or 4-bit ADPCM *(TBD)*. Each channel has a 24-bit start, length and loop point, a 16.16 pitch step, and an 8-bit L and R volume. It raises an IRQ when a sample ends. |
+| **PCM** | 8 | Streams samples straight from SDRAM: 8- or 16-bit signed. Each channel has a 24-bit start, length and loop point, a 4.12 pitch step (up to 16 times the output rate), and an 8-bit L and R volume. It raises an IRQ each time a sample reaches its end, so a looping channel can stream through a double buffer. Samples are not interpolated. |
 
-A master mixer has a volume for each source group. PCM fetches use a high-priority slot in the SDRAM arbiter and are buffered in small FIFOs, so an occasional CPU stall cannot cause audio dropouts.
+A master mixer has a volume for each source group, and saturates the sum. Each PCM channel fetches one sample per output sample: at most 8 SDRAM reads in each 2048-clock period, taking the controller whenever the CPU is not starting an access. The CPU never holds the controller for long, so the fetches always finish well within their period and cannot drop out; a CPU access now and then waits up to 7 clocks for one.
 
 ---
 
@@ -245,11 +245,13 @@ misterocket/
 │   ├── mr_sdram.sv         SDRAM controller
 │   ├── mr_vdp.sv           Video
 │   ├── mr_input.sv         Controllers and keyboard
-│   ├── apu/                Audio (PSG, PCM, jt51; phase 3)
+│   ├── mr_apu.sv           Audio: PSG, PCM, mixer, and the jt51 interface
+│   ├── jt51/               YM2151 (git submodule of jotego/jt51)
+│   ├── mr_tdpram.sv        Dual-port RAM for the VDP line buffers
 │   └── mr_dma.sv           (phase 4)
 ├── sim/                    Icarus testbenches, shared harness and an SDRAM model
 ├── sdk/                    r88asm definitions (misterocket.inc) and the 8x8 font
-├── demo/                   Hello, World! smoke test (source; the .R88 is in each release)
+├── demo/                   Demos and the bring-up test (sources; the .R88 files are in each release)
 ├── tools/                  Generators (the font)
 ├── docs/                   This document and IO.md
 └── releases/               Built .rbf files
@@ -274,7 +276,8 @@ misterocket/
 |-------|----------|
 | CPU speed | Fixed, with no OSD speed option. At most 12.5 MHz, with SDRAM wait states (see section 3). |
 | Resolutions | 320×240 (15 kHz) and 640×480 (31 kHz), selected by the program |
-| FM | YM2151-compatible, using jt51 |
+| FM | YM2151-compatible, using jt51 (a git submodule), at 3.579545 MHz |
+| PCM | 8- and 16-bit samples, no interpolation, 4.12 pitch. ADPCM was dropped: samples in 32 MB of SDRAM need no compression. |
 | Program files | `.R88`, raw binary, loaded at physical address 0 and entered at $0000 |
 | CPU interface | `clkEn` + split data bus, changed in the rocket88 repo itself |
 | SDRAM | 32 MB, the standard module, and capped there: larger modules work, but only their first 32 MB is used |

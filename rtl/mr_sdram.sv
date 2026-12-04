@@ -36,6 +36,7 @@ module mr_sdram #(
 	input      [24:0] addr,				// byte address
 	input       [7:0] wdata,
 	output      [7:0] rdata,
+	output     [15:0] rword,				// the whole word of the last read (byte 0 in bits 7-0)
 	output reg        busy = 1'b0,
 	output reg        done = 1'b0,
 
@@ -111,6 +112,7 @@ endgenerate
 reg [15:0] dq_in = 16'h0000;
 reg        rd_hi = 1'b0;
 assign rdata = rd_hi ? dq_in[15:8] : dq_in[7:0];
+assign rword = dq_in;
 
 // Word address split: row = word[23:11], bank = word[10:9], column = word[8:0]
 wire [23:0] p_word = p_addr[24:1];
