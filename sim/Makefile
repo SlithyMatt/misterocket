@@ -14,6 +14,10 @@
 #                 reference model (PSG, PCM, mixer), and the FM
 #   make audio    tb_audio: the sound demo (demo/audio.asm) on the whole core;
 #                 writes its output to audio.raw
+#   make p4       tb_p4: DMA, Save RAM and its save file, the NMI timer and the
+#                 mouse (sim/test_p4.asm)
+#   make system   tb_system: the system demo (demo/system.asm): Save RAM counts,
+#                 the mouse cursor and the NMI clock
 #   make demo     assemble the demos into demo/*.R88 (not tracked in git)
 #   make clean
 
@@ -21,11 +25,11 @@ R88 := ../rtl/rocket88
 R88ASM := build/r88asm
 CPU := $(R88)/verilog/Rocket88.v $(wildcard $(R88)/verilog/r88_*.v)
 JT51 := $(wildcard ../rtl/jt51/hdl/jt51*.v)
-RTL := ../rtl/mr_core.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv ../rtl/mr_input.sv ../rtl/mr_sdram.sv ../rtl/mr_apu.sv $(JT51)
+RTL := ../rtl/mr_core.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv ../rtl/mr_input.sv ../rtl/mr_sdram.sv ../rtl/mr_apu.sv ../rtl/mr_dma.sv ../rtl/mr_save.sv $(JT51)
 HARNESS := harness.sv sdram_model.sv
 INC := ../sdk/misterocket.inc
 
-.PHONY: all core hello bringup top vdp video apu audio demo clean
+.PHONY: all core hello bringup top vdp video apu audio p4 system demo clean
 all: core hello
 
 core: build/tb_core.vvp test_prog.mem
@@ -34,8 +38,8 @@ core: build/tb_core.vvp test_prog.mem
 hello: build/tb_hello.vvp build/hello.R88
 	vvp -n build/tb_hello.vvp
 
-demo: build/hello.R88 build/video.R88 build/audio.R88
-	cp build/hello.R88 build/video.R88 build/audio.R88 ../demo/
+demo: build/hello.R88 build/video.R88 build/audio.R88 build/system.R88
+	cp build/hello.R88 build/video.R88 build/audio.R88 build/system.R88 ../demo/
 
 $(R88ASM): $(R88)/tools/r88asm/r88asm.c
 	mkdir -p build
@@ -43,6 +47,26 @@ $(R88ASM): $(R88)/tools/r88asm/r88asm.c
 
 test_prog.mem: test_prog.asm $(INC) $(R88ASM)
 	$(R88ASM) -f mem -o $@ -l build/test_prog.lst $(INC) test_prog.asm
+
+p4: build/tb_p4.vvp test_p4.mem
+	vvp -n build/tb_p4.vvp
+
+test_p4.mem: test_p4.asm $(INC) $(R88ASM)
+	$(R88ASM) -f mem -o $@ -l build/test_p4.lst $(INC) test_p4.asm
+
+build/tb_p4.vvp: tb_p4.sv $(HARNESS) $(RTL) $(CPU)
+	mkdir -p build
+	iverilog -g2012 -DSIMULATION -s tb_p4 -o $@ tb_p4.sv $(HARNESS) $(RTL) $(CPU)
+
+system: build/tb_system.vvp build/system.R88
+	vvp -n build/tb_system.vvp
+
+build/system.R88: ../demo/system.asm ../sdk/font8x8.asm $(INC) $(R88ASM)
+	$(R88ASM) -o $@ -l build/system.lst $(INC) ../demo/system.asm ../sdk/font8x8.asm
+
+build/tb_system.vvp: tb_system.sv $(HARNESS) $(RTL) $(CPU)
+	mkdir -p build
+	iverilog -g2012 -DSIMULATION -s tb_system -o $@ tb_system.sv $(HARNESS) $(RTL) $(CPU)
 
 build/hello.R88: ../demo/hello.asm ../sdk/font8x8.asm $(INC) $(R88ASM)
 	$(R88ASM) -o $@ -l build/hello.lst $(INC) ../demo/hello.asm ../sdk/font8x8.asm
@@ -107,4 +131,4 @@ build/tb_audio.vvp: tb_audio.sv $(HARNESS) $(RTL) $(CPU)
 	iverilog -g2012 -DSIMULATION -s tb_audio -o $@ tb_audio.sv $(HARNESS) $(RTL) $(CPU)
 
 clean:
-	rm -rf build test_prog.mem frame.ppm hello.ppm video.ppm video_hires.ppm audio.raw jt51.raw
+	rm -rf build test_prog.mem test_p4.mem frame.ppm hello.ppm video.ppm video_hires.ppm system.ppm audio.raw jt51.raw

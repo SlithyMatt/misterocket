@@ -11,7 +11,7 @@ derive_clock_uncertainty
 #     SDRAM controller (accesses start from the CPU's outputs) and the
 #     loader's registers (which yield to a CPU access): 2 clocks
 #   - read data (rdata, or the SDRAM controller's capture register selected
-#     by din_sd), reset and IRQ -> CPU: 3 clocks (the CPU's path from its
+#     by din_sd), reset, IRQ and NMI -> CPU: 3 clocks (the CPU's path from its
 #     data input through the ALU to the flags is close to 20 ns)
 #   - the same sources -> through the CPU's combinational logic (its internal
 #     data bus passes dIn to dOut) -> the CPU output destinations: 2 clocks.
@@ -23,7 +23,7 @@ derive_clock_uncertainty
 
 set cpu_regs [get_registers {*|mr_core:core|Rocket88:cpu|*}]
 set cpu_dest [get_registers {*|mr_core:core|rq_* *|mr_core:core|ld_* *|mr_sdram:sdram|*}]
-set cpu_src  [get_registers {*|mr_core:core|rdata* *|mr_core:core|din_sd *|mr_core:core|cpu_reset_n *|mr_core:core|cpu_irq_n *|mr_sdram:sdram|dq_in* *|mr_sdram:sdram|rd_hi}]
+set cpu_src  [get_registers {*|mr_core:core|rdata* *|mr_core:core|din_sd *|mr_core:core|cpu_reset_n *|mr_core:core|cpu_irq_n *|mr_core:core|cpu_nmi_n *|mr_sdram:sdram|dq_in* *|mr_sdram:sdram|rd_hi}]
 
 set_multicycle_path -from $cpu_regs -to $cpu_regs -setup -end 8
 set_multicycle_path -from $cpu_regs -to $cpu_regs -hold -end 7

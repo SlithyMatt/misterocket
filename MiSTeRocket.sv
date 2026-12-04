@@ -37,11 +37,11 @@ assign HDMI_FREEZE = 0;
 assign HDMI_BLACKOUT = 0;
 assign HDMI_BOB_DEINT = 0;
 
-// Audio arrives in phase 3
 assign AUDIO_S = 1;			// signed
 assign AUDIO_MIX = 0;		// full stereo
 
-assign LED_DISK = 0;
+wire   saving;
+assign LED_DISK = {1'b0, saving};	// on while Save RAM is written to the SD card
 assign LED_POWER = 0;
 reg osd_btn = 1'b0;				// opens the OSD at start (see below)
 assign BUTTONS = {1'b0, osd_btn};
@@ -61,7 +61,7 @@ assign VIDEO_ARY = (!ar) ? 12'd3 : 12'd0;
 localparam CONF_STR = {
 	"MiSTeRocket;;",
 	"-;",
-	"F1,R88,Load Program;",
+	"FS1,R88,Load Program;",	// S: mount the program's save file as SD image 0
 	"-;",
 	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"O[5:3],Scandoubler Fx,None,HQ2x,CRT 25%,CRT 50%,CRT 75%;",
@@ -77,6 +77,8 @@ localparam CONF_STR = {
 wire         forced_scandoubler;
 wire   [1:0] buttons;
 wire  [10:0] ps2_key;
+wire  [24:0] ps2_mouse;
+wire  [15:0] ps2_mouse_ext;
 wire  [21:0] gamma_bus;
 
 wire [31:0] joy0, joy1, joy2, joy3, joy4, joy5;
@@ -88,6 +90,14 @@ wire        ioctl_wr;
 wire [26:0] ioctl_addr;
 wire  [7:0] ioctl_dout;
 wire        ioctl_wait;
+
+wire        img_mounted, img_readonly;
+wire [63:0] img_size;
+wire [31:0] sd_lba;
+wire        sd_rd, sd_wr, sd_ack;
+wire  [8:0] sd_buff_addr;
+wire  [7:0] sd_buff_dout, sd_buff_din;
+wire        sd_buff_wr;
 
 hps_io #(.CONF_STR(CONF_STR)) hps_io
 (
@@ -116,6 +126,21 @@ hps_io #(.CONF_STR(CONF_STR)) hps_io
 	.joystick_l_analog_5(ana5),
 
 	.ps2_key(ps2_key),
+	.ps2_mouse(ps2_mouse),
+	.ps2_mouse_ext(ps2_mouse_ext),
+
+	.img_mounted(img_mounted),
+	.img_readonly(img_readonly),
+	.img_size(img_size),
+	.sd_lba('{sd_lba}),
+	.sd_blk_cnt('{6'd0}),
+	.sd_rd(sd_rd),
+	.sd_wr(sd_wr),
+	.sd_ack(sd_ack),
+	.sd_buff_addr(sd_buff_addr),
+	.sd_buff_dout(sd_buff_dout),
+	.sd_buff_din('{sd_buff_din}),
+	.sd_buff_wr(sd_buff_wr),
 
 	.ioctl_download(ioctl_download),
 	.ioctl_index(ioctl_index),
@@ -165,6 +190,21 @@ mr_core core
 	.joy0(joy0), .joy1(joy1), .joy2(joy2), .joy3(joy3), .joy4(joy4), .joy5(joy5),
 	.ana0(ana0), .ana1(ana1), .ana2(ana2), .ana3(ana3), .ana4(ana4), .ana5(ana5),
 	.ps2_key(ps2_key),
+	.ps2_mouse(ps2_mouse),
+	.ps2_mouse_ext(ps2_mouse_ext),
+
+	.img_mounted(img_mounted),
+	.img_readonly(img_readonly),
+	.img_size(img_size),
+	.sd_lba(sd_lba),
+	.sd_rd(sd_rd),
+	.sd_wr(sd_wr),
+	.sd_ack(sd_ack),
+	.sd_buff_addr(sd_buff_addr),
+	.sd_buff_dout(sd_buff_dout),
+	.sd_buff_din(sd_buff_din),
+	.sd_buff_wr(sd_buff_wr),
+	.saving(saving),
 
 	.sd_ready(sd_ready),
 	.sd_start(sd_start),

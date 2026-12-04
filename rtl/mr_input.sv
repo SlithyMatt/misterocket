@@ -9,6 +9,13 @@
 //   $18        KBD_DATA   read: oldest byte in the keyboard FIFO (0 if empty)
 //   $19        KBD_STATUS bit 0: data ready, bit 2: overflow (bytes were lost).
 //                         Any write clears the overflow bit.
+//   $1A, $1B   MOUSE_X    mouse movement to the right since X was last read,
+//                         signed 16-bit. Reading MOUSE_X (the low byte) takes
+//                         the movement and latches its high byte for $1B.
+//   $1C, $1D   MOUSE_Y    the same for movement down
+//   $1E        MOUSE_BTN  bit 0 left, bit 1 right, bit 2 middle; 1 = pressed
+//   $1F        MOUSE_WHEEL wheel movement since it was last read, signed
+//                         as PS/2 reports it; reading takes it
 //
 // The keyboard FIFO holds 16 bytes of raw PS/2 set 2 scan codes, rebuilt from
 // MiSTer's key events: E0 for an extended key, F0 for a release, then the
@@ -21,6 +28,8 @@ module mr_input (
 	input      [31:0] joy0, joy1, joy2, joy3, joy4, joy5,
 	input      [15:0] ana0, ana1, ana2, ana3, ana4, ana5,	// [15:8] Y, [7:0] X
 	input      [10:0] ps2_key,
+	input      [24:0] ps2_mouse,		// MiSTer: [24] toggles per packet, [23:16] Y, [15:8] X, [7:0] status
+	input      [15:0] ps2_mouse_ext,	// [7:0] wheel movement of the packet
 
 	input       [5:0] reg_addr,
 	input             reg_we,
@@ -106,6 +115,41 @@ always @(posedge clk) begin
 end
 
 // ---------------------------------------------------------------------------
+// Mouse: movements add up between reads. PS/2 counts Y upward; here it counts
+// downward, like screen lines.
+// ---------------------------------------------------------------------------
+reg        m_old = 1'b0;
+reg [15:0] m_x = 16'd0, m_y = 16'd0;
+reg  [7:0] m_wheel = 8'd0;
+reg  [7:0] m_xh = 8'd0, m_yh = 8'd0;
+reg  [2:0] m_btn = 3'd0;
+
+wire        m_new = (ps2_mouse[24] != m_old);
+wire [15:0] m_dx = m_new ? {{8{ps2_mouse[4]}}, ps2_mouse[15:8]} : 16'd0;
+wire [15:0] m_dy = m_new ? -{{8{ps2_mouse[5]}}, ps2_mouse[23:16]} : 16'd0;
+wire  [7:0] m_dw = m_new ? ps2_mouse_ext[7:0] : 8'd0;
+wire        rd_x = reg_rd && reg_addr == 6'h1A;
+wire        rd_y = reg_rd && reg_addr == 6'h1C;
+wire        rd_w = reg_rd && reg_addr == 6'h1F;
+
+always @(posedge clk) begin
+	m_old <= ps2_mouse[24];
+	if (m_new) m_btn <= ps2_mouse[2:0];
+	m_x <= (rd_x ? 16'd0 : m_x) + m_dx;
+	m_y <= (rd_y ? 16'd0 : m_y) + m_dy;
+	m_wheel <= (rd_w ? 8'd0 : m_wheel) + m_dw;
+	if (rd_x) m_xh <= m_x[15:8];
+	if (rd_y) m_yh <= m_y[15:8];
+	if (reset) begin
+		m_x <= 16'd0;
+		m_y <= 16'd0;
+		m_wheel <= 8'd0;
+		m_xh <= 8'd0;
+		m_yh <= 8'd0;
+	end
+end
+
+// ---------------------------------------------------------------------------
 // Register reads
 // ---------------------------------------------------------------------------
 always @(*) begin
@@ -119,7 +163,15 @@ always @(*) begin
 	end
 	else if (reg_addr == 6'h18) reg_rdata = kbd_ready ? fifo[rp] : 8'h00;
 	else if (reg_addr == 6'h19) reg_rdata = {5'd0, overflow, 1'b0, kbd_ready};
-	else reg_rdata = 8'h00;
+	else case (reg_addr)
+		6'h1A: reg_rdata = m_x[7:0];
+		6'h1B: reg_rdata = m_xh;
+		6'h1C: reg_rdata = m_y[7:0];
+		6'h1D: reg_rdata = m_yh;
+		6'h1E: reg_rdata = {5'd0, m_btn};
+		6'h1F: reg_rdata = m_wheel;
+		default: reg_rdata = 8'h00;
+	endcase
 end
 
 endmodule

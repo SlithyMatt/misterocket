@@ -40,12 +40,14 @@ c5_pin_model_dump.txt
 **/.DS_Store
 sim/build/
 sim/test_prog.mem
+sim/test_p4.mem
 sim/frame.ppm
 sim/hello.ppm
 *.R88
 sim/top.bmp
 sim/video.ppm
 sim/video_hires.ppm
+sim/system.ppm
 sim/audio.raw
 sim/jt51.raw
 sim/jt51_cmd.txt

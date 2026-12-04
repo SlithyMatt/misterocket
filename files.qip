@@ -9,6 +9,8 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/mr_vdp.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/mr_input.sv
 set_global_assignment -name QIP_FILE rtl/jt51/hdl/jt51.qip
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/mr_apu.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/mr_dma.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/mr_save.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/mr_core.sv
 set_global_assignment -name SDC_FILE MiSTeRocket.sdc
 set_global_assignment -name SYSTEMVERILOG_FILE MiSTeRocket.sv

@@ -1,6 +1,6 @@
 # MiSTeRocket Programmer's Reference
 
-This covers the hardware implemented so far (phases 1 to 3: the system, video and audio). [ARCHITECTURE.md](ARCHITECTURE.md) describes the full planned design. Register names match [sdk/misterocket.inc](../sdk/misterocket.inc).
+This covers the hardware implemented so far (phases 1 to 4: the system, video, audio, DMA, Save RAM, the NMI timer and the mouse). [ARCHITECTURE.md](ARCHITECTURE.md) describes the full planned design. Register names match [sdk/misterocket.inc](../sdk/misterocket.inc).
 
 ## Program Files and Boot
 A program is a raw binary with the extension `.R88`, loaded from the OSD with **Load Program**. Byte 0 of the file goes to SDRAM address 0, and every later byte goes to the SDRAM address equal to its file offset, up to 32 MB.
@@ -8,13 +8,14 @@ A program is a raw binary with the extension `.R88`, loaded from the OSD with **
 When the download finishes, the core:
 1. sets every register below to its reset value;
 2. clears VRAM and the sprite table to $00 and loads the default palette (about 0.3 ms);
-3. starts the CPU at **$0000**, the first byte of the file.
+3. loads Save RAM from the program's save file, or clears it if there is none (see [Save RAM](#save-ram));
+4. starts the CPU at **$0000**, the first byte of the file.
 
-The CPU's reset-vector fetch is answered by the hardware, so the file needs no vectors. The program must set its own stack pointer (`lds`). It must also write its IRQ vector to $FFFA-$FFFB before enabling interrupts. That address is ordinary RAM in slot 7.
+The CPU's reset-vector fetch is answered by the hardware, so the file needs no vectors. The program must set its own stack pointer (`lds`). It must also write its IRQ vector to $FFFA-$FFFB before enabling interrupts, and its NMI vector to $FFFC-$FFFD before starting the NMI timer. Those addresses are ordinary RAM in slot 7.
 
 SDRAM that the file didn't cover is **not cleared**, so initialize any RAM you use.
 
-The OSD **Reset** restarts the program at $0000 with registers, VRAM and palette reset, but SDRAM is not reloaded. To restart from the original file, load it again.
+The OSD **Reset** restarts the program at $0000 with registers, VRAM and palette reset, but SDRAM is not reloaded, and Save RAM is kept as it is. To restart from the original file, load it again.
 
 ## Memory Map
 The 64 KB CPU address space is eight 8 KB slots. Each slot shows the page selected by its MMU register. The I/O page $FE00-$FEFF is always on top of slot 7.
@@ -37,6 +38,7 @@ At reset, the first 64 KB of SDRAM (and of the file) therefore appears flat.
 |------|----------|
 | $0000-$0FFF | SDRAM: page *n* is SDRAM bytes *n* × $2000 to *n* × $2000 + $1FFF |
 | $8000-$800F | VRAM: page $8000 + *n* is VRAM bytes *n* × $2000 to *n* × $2000 + $1FFF |
+| $8100-$8103 | Save RAM: page $8100 + *n* is Save RAM bytes *n* × $2000 to *n* × $2000 + $1FFF (32 KB) |
 | $8200 | VDP tables: $000-$3FF sprite table, $400-$7FF palette. Mirrored every 2 KB across the slot. |
 | anything else | Open bus: reads $FF, writes are ignored |
 
@@ -142,6 +144,31 @@ Each time a channel reaches its end, its bit in PCM_END is set, which raises IRQ
 
 Samples are not interpolated: each output sample is the nearest earlier input sample, as on the Amiga. A channel fetches one sample per output sample, at most 8 SDRAM reads every 20 µs in all. These take turns with the CPU, so a CPU access to SDRAM now and then waits up to 7 clocks; the CPU's average speed is not measurably changed.
 
+## DMA
+One DMA channel copies or fills bytes anywhere in the page space: SDRAM, VRAM, the sprite table and palette (page $8200), and Save RAM. It runs in the background while the CPU carries on.
+
+Addresses are a page and an offset, as in the MMU. Together they form one 29-bit address, so stepping past the end of a page carries into the next page number. Each step is signed and 16 bits wide, so a negative step runs backward, and a step of 128 writes down a column of a tile map 128 bytes wide. A source in an unmapped page reads $FF, and writes to an unmapped page are ignored.
+
+To start a transfer, set the addresses, steps, length and DMA_CTRL, then write 1 to DMA_START. DMA_START bit 7 reads 1 until it finishes. At the end, IRQ_STATUS bit 5 is set. In fill mode, DMA_FILL is written to every destination byte and the source is not used. With DMA_CTRL bit 1 set, the transfer waits for the start of the next vertical blank. Writing 0 to DMA_START stops a transfer after its current byte, without the interrupt.
+
+The address and length registers count as the transfer runs. Afterward they point just past the last byte, ready for a transfer that continues on. Don't write them while DMA is busy.
+
+Speed, in 100 MHz clocks per byte, measured in simulation with the CPU running: a fill of VRAM, the VDP tables or Save RAM takes 3 (33 MB/s); a copy among them 6 (16 MB/s); SDRAM to any of them 12.6 (8 MB/s); and anything to SDRAM 22.6 (4.4 MB/s), since each SDRAM write waits for the controller. DMA takes the SDRAM controller whenever the CPU isn't starting an access, so while it moves SDRAM data the CPU's own SDRAM accesses often wait for one of DMA's to end. Transfers that only touch VRAM, the tables and Save RAM don't slow the CPU at all.
+
+## Save RAM
+32 KB of Save RAM, at pages $8100-$8103, is kept in a save file for each program: `saves/MiSTeRocket/<program name>.sav` on the SD card.
+- When a program is loaded, its save file is read into Save RAM before the CPU starts. With no save file, Save RAM starts cleared to $00.
+- Whenever Save RAM is written (by the CPU or by DMA) and then not written again for half a second, the core writes it all back to the save file. A program just writes its save data; it reaches the SD card without any action from the user. The disk LED is lit while it is written.
+- The file is created the first time it is written, so a program that never writes Save RAM leaves no save file.
+- OSD **Reset** keeps Save RAM as it is.
+
+Loading another program within half a second of a write to Save RAM loses that write.
+
+## NMI Timer
+The NMI timer raises a non-maskable interrupt every NMI_PERIOD microseconds (1 µs to 16.7 s). Write the period, then 1 to NMI_CTRL. The first NMI comes one period later, and each period is counted from the end of the last, so they don't drift. Writing 0 stops the timer. It is stopped at reset, so a program that never starts it never sees an NMI. A new NMI_PERIOD takes effect at the end of the current period.
+
+An NMI can't be masked with `sei`, and there is no flag to clear. Each one starts the handler at the vector in $FFFC-$FFFD. If a period ends before the handler for the last one has begun, the two give one NMI.
+
 ## I/O Registers
 Unlisted addresses in the I/O page read as 0, and writes to them are ignored.
 
@@ -162,8 +189,24 @@ A page change takes effect on the next access. Code running in a slot can remap 
 | $FE13 | FRAME_H | R | Frame counter, high byte, as latched by the last FRAME_L read |
 | $FE14 | RANDOM | R | Pseudo-random byte from a free-running 16-bit LFSR |
 | $FE15-$FE17 | LOAD_SIZE | R | Size of the loaded file in bytes, low byte first |
-| $FE18 | IRQ_STATUS | R/W | Bit 0: frame (set at the start of vertical blank; write 1 to clear). Bit 1: keyboard (set while the keyboard FIFO has data; cleared by reading it). Bit 2: raster (set at the start of line VID_IRQ_LINE; write 1 to clear). Bit 3: PCM (set while any PCM_END bit is set; cleared there). Bit 4: FM (set while a YM2151 timer flag is set with its interrupt enabled; cleared in the YM2151's register $14). |
+| $FE18 | IRQ_STATUS | R/W | Bit 0: frame (set at the start of vertical blank; write 1 to clear). Bit 1: keyboard (set while the keyboard FIFO has data; cleared by reading it). Bit 2: raster (set at the start of line VID_IRQ_LINE; write 1 to clear). Bit 3: PCM (set while any PCM_END bit is set; cleared there). Bit 4: FM (set while a YM2151 timer flag is set with its interrupt enabled; cleared in the YM2151's register $14). Bit 5: DMA (set when a transfer ends; write 1 to clear). |
 | $FE19 | IRQ_ENABLE | R/W | The same bits. IRQ is requested while IRQ_STATUS & IRQ_ENABLE is non-zero. 0 at reset. |
+| $FE1A | NMI_CTRL | R/W | Bit 0: run the NMI timer. Writing 1 while it is stopped starts a new period. 0 at reset. |
+| $FE1B-$FE1D | NMI_PERIOD | R/W | Microseconds between NMIs, low byte first (0 acts as 1). 0 at reset. |
+
+### DMA
+| Address | Name | R/W | Contents |
+|---------|------|-----|----------|
+| $FE20-$FE21 | DMA_SRC | R/W | Source offset in its page ($0000-$1FFF), low byte first |
+| $FE22-$FE23 | DMA_SRC_PAGE | R/W | Source page, low byte first |
+| $FE24-$FE25 | DMA_DST | R/W | Destination offset in its page ($0000-$1FFF; higher bits are dropped, so VRAM $2000 is page $8001, offset 0) |
+| $FE26-$FE27 | DMA_DST_PAGE | R/W | Destination page |
+| $FE28-$FE29 | DMA_SRC_STEP | R/W | Signed step added to the source after each byte ($0001 at reset) |
+| $FE2A-$FE2B | DMA_DST_STEP | R/W | Signed step added to the destination ($0001 at reset) |
+| $FE2C-$FE2E | DMA_LEN | R/W | Bytes to move, low byte first (up to 16 MB) |
+| $FE2F | DMA_FILL | R/W | The byte written in fill mode |
+| $FE30 | DMA_CTRL | R/W | Bit 0: fill. Bit 1: start at the next vertical blank. |
+| $FE31 | DMA_START | R/W | Write 1 to start, 0 to stop. Reads bit 7: busy; bit 6: waiting for vertical blank. |
 
 The frame counter counts vertical blanks since the program started.
 
@@ -218,6 +261,10 @@ Every register is 0 at reset unless stated. Multi-byte registers are low byte fi
 | $FEC3 + 4*n* | JOY*n*_AY | R | Left analog stick Y, signed -127..127 |
 | $FED8 | KBD_DATA | R | Oldest byte in the 16-byte keyboard FIFO (0 if empty); reading removes it |
 | $FED9 | KBD_STATUS | R/W | Bit 0: data ready. Bit 2: overflow, meaning bytes were lost because the FIFO was full. Any write clears overflow. |
+| $FEDA-$FEDB | MOUSE_X | R | Mouse movement to the right since MOUSE_X was last read, signed 16-bit. Reading $FEDA takes the movement and latches the high byte for $FEDB, so read the low byte first. |
+| $FEDC-$FEDD | MOUSE_Y | R | Movement down (toward the bottom of the screen), the same way |
+| $FEDE | MOUSE_BTN | R | Bit 0 left, bit 1 right, bit 2 middle (1 = pressed) |
+| $FEDF | MOUSE_WHEEL | R | Wheel movement since it was last read, signed. Reading it takes the movement. |
 
 The keyboard delivers raw PS/2 set 2 scan codes. A key press is its code, a release is $F0 followed by the code, and extended keys are preceded by $E0. For example, pressing and releasing A gives $1C, $F0, $1C, and pressing the right arrow gives $E0, $74.
 

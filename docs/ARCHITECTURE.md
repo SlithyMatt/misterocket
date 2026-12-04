@@ -70,7 +70,7 @@ ROCKET88 runs one microcode step per clock, and a typical instruction takes 2 cy
 | VRAM | 128 KB *(TBD)* | BRAM | Tiles, maps, bitmaps and sprite graphics. It is dual-ported, so the VDP never waits. |
 | Sprite attribute table | 1 KB | BRAM | 128 sprites × 8 bytes |
 | Palette | 1 KB | BRAM | 256 colors × RGB888, at a 4-byte stride |
-| Save RAM | 128 KB *(TBD)* | BRAM | Backed by a `.sav` file on the SD card through the MiSTer save mechanism |
+| Save RAM | 32 KB | BRAM | Backed by a `.sav` file on the SD card through the MiSTer save mechanism |
 
 The DE10-Nano DDR3, reached through the `sys` DDRAM port, could add hundreds of MB more. It is left for a later phase, as a DMA-only bulk store, because its latency is too high for direct CPU access.
 
@@ -97,7 +97,7 @@ Page number encoding:
 |------|---------|
 | $0000-$0FFF | SDRAM, 8 KB pages (32 MB) |
 | $8000-$800F | VRAM (16 × 8 KB) |
-| $8100-$810F | Save RAM (16 × 8 KB) |
+| $8100-$8103 | Save RAM (4 × 8 KB) |
 | $8200 | Sprite attribute table (1 KB) + palette (1 KB), mirrored to fill the 8 KB |
 | others | Open bus: reads return $FF, writes are ignored |
 
@@ -106,7 +106,7 @@ Mapping VRAM straight into the CPU space lets programs update tiles and maps wit
 ### 4.3 Boot and Program Entry
 
 1. When the user selects a file in the OSD, the core holds the CPU in reset and streams the file into SDRAM, starting at physical address 0, through `ioctl_download`.
-2. When the download finishes, the core resets the page registers, the I/O registers, the VDP, the APU and DMA to the documented defaults. VRAM is cleared to $00 and the palette is reloaded. **SDRAM beyond the image is not cleared:** clearing 32 MB would take seconds, so a program must initialize any RAM it uses.
+2. When the download finishes, the core resets the page registers, the I/O registers, the VDP, the APU and DMA to the documented defaults. VRAM is cleared to $00, the palette is reloaded, and Save RAM is loaded from the program's save file (section 9). **SDRAM beyond the image is not cleared:** clearing 32 MB would take seconds, so a program must initialize any RAM it uses.
 3. The core releases reset. During the CPU's reset-vector fetch, the bus returns **$0000** in place of the bytes at $FFFE-$FFFF. **Execution always begins at CPU address $0000, which is the first byte of the file.**
 4. The program sets up its own stack (`lds`) and writes its IRQ/NMI vectors to $FFFA-$FFFD. That is ordinary RAM in slot 7, so a small program has to write them, and a 64 KB image can simply contain them.
 
@@ -183,7 +183,9 @@ One DMA channel moves data between physical address spaces (SDRAM ↔ VRAM, spri
 - fill, with a constant byte;
 - a start-on-VBlank option.
 
-It runs in the background, so the CPU keeps running and loses only an occasional SDRAM step to it. A completion IRQ and a busy flag are provided. The 24-bit physical addresses are written as page and offset, matching the MMU's page numbering.
+It runs in the background, so the CPU keeps running. A completion IRQ and a busy flag are provided, and a transfer can be stopped. Addresses are written as page and offset, matching the MMU's page numbering; together they form a 29-bit address, so a transfer runs on across page boundaries. Steps are signed 16-bit.
+
+DMA reaches VRAM, the VDP tables and Save RAM through the same port as the CPU, on any clock the CPU isn't using it, so those transfers never slow the CPU. It takes the SDRAM controller like the PCM fetches do, after them, whenever the CPU isn't starting an access; while it moves SDRAM data, the CPU's SDRAM accesses often wait for one of its accesses to end.
 
 ---
 
@@ -192,24 +194,21 @@ It runs in the background, so the CPU keeps running and loses only an occasional
 | Device | Source | Registers |
 |--------|--------|-----------|
 | Controllers 1-6 | `joystick_0`-`joystick_5` | A 16-bit button state for each player (D-pad + 12 buttons, named in the OSD `J1,...` string) and a signed 8-bit X/Y for each analog stick |
-| Paddle / spinner | `paddle_*`, `spinner_*` | 8-bit values for each player |
+| Paddle / spinner | `paddle_*`, `spinner_*` | 8-bit values for each player *(not implemented yet)* |
 | Keyboard | `ps2_key` | A 16-entry FIFO of raw set 2 scan codes, as on the Rocket88 Computer, plus an IRQ |
-| Mouse | `ps2_mouse` | Accumulated signed 16-bit X/Y deltas (cleared on read), wheel and buttons |
+| Mouse | `ps2_mouse` | Accumulated signed 16-bit X/Y movements (taken when read; Y counts down the screen), wheel and buttons |
 
 ---
 
 ## 9. Save Data
 
-Saving works like the SNES core's battery-backed saves:
+Saving works like a cartridge's battery-backed RAM, written through to the SD card:
 
-- Each program has its own save file, `saves/MiSTeRocket/<program name>.sav` on the SD card. It is mounted through the `hps_io` SD interface when the program is loaded, and created when it is first written.
+- Each program has its own save file, `saves/MiSTeRocket/<program name>.sav` on the SD card. MiSTer mounts it as SD image 0 when the program is loaded (the `FS1` entry in the OSD string), and creates it when it is first written.
 - After a download, the core loads the save file into Save RAM before releasing the CPU, so a program sees its saved data from its first instruction. With no save file, Save RAM starts cleared to $00.
-- Programs see Save RAM as ordinary banked memory (pages $8100+).
-- Save RAM only reaches the SD card when the core writes it back. The OSD has:
-  - **Load Backup RAM:** reload Save RAM from the file, discarding unsaved changes.
-  - **Save Backup RAM:** write Save RAM to the file now.
-  - **Autosave** (Off/On, default Off, as in the SNES core): when On, the core writes Save RAM to the file each time the OSD is opened, which is when the user usually leaves or changes the game.
-- The core tracks whether Save RAM has been written since it was last loaded or saved, and both Save Backup RAM and autosave write the file only when it has changed, so opening the OSD doesn't cause needless SD card writes.
+- Programs see Save RAM as ordinary banked memory (pages $8100-$8103), and DMA can reach it too.
+- Every save reaches the SD card without the user doing anything: once Save RAM has been written and then left alone for half a second, the core writes all 32 KB back to the file (64 blocks of 512 bytes). The half second lets a program's whole save routine finish first, so one save is one write-back. Writes during a write-back start another one. The disk LED shows the write.
+- A restart keeps Save RAM. Loading another program drops a write-back that hasn't happened yet, since MiSTer then mounts the new program's file.
 
 ---
 
@@ -244,11 +243,12 @@ misterocket/
 │   ├── mr_core.sv          CPU bus, MMU, loader, boot, system registers
 │   ├── mr_sdram.sv         SDRAM controller
 │   ├── mr_vdp.sv           Video
-│   ├── mr_input.sv         Controllers and keyboard
+│   ├── mr_input.sv         Controllers, keyboard and mouse
 │   ├── mr_apu.sv           Audio: PSG, PCM, mixer, and the jt51 interface
 │   ├── jt51/               YM2151 (git submodule of jotego/jt51)
-│   ├── mr_tdpram.sv        Dual-port RAM for the VDP line buffers
-│   └── mr_dma.sv           (phase 4)
+│   ├── mr_dma.sv           DMA
+│   ├── mr_save.sv          Save RAM and its save file
+│   └── mr_tdpram.sv        Dual-port RAM
 ├── sim/                    Icarus testbenches, shared harness and an SDRAM model
 ├── sdk/                    r88asm definitions (misterocket.inc) and the 8x8 font
 ├── demo/                   Demos and the bring-up test (sources; the .R88 files are in each release)
@@ -264,7 +264,7 @@ misterocket/
 1. **Bring-up:** the Template_MiSTer skeleton, the CPU with the MMU over SDRAM, the program loader, the I/O page, a minimal 320×240 bitmap layer, the frame IRQ, and the joystick and keyboard. Milestone: a hand-assembled `.R88` program draws to the screen and reads input on real hardware.
 2. **VDP:** tile layers, scrolling, sprites, palette, the raster IRQ, high-res mode.
 3. **APU:** PSG, then PCM streaming, then jt51 FM, then the mixer.
-4. **DMA and Save RAM.**
+4. **DMA and Save RAM,** plus the NMI timer and the mouse.
 5. **SDK:** a register include file for `r88asm`, example games, and ideally a software emulator for fast iteration.
 6. **Stretch goals:** DDR3 bulk storage, a second DMA channel, and a sprite multiplexer.
 
@@ -282,7 +282,8 @@ misterocket/
 | CPU interface | `clkEn` + split data bus, changed in the rocket88 repo itself |
 | SDRAM | 32 MB, the standard module, and capped there: larger modules work, but only their first 32 MB is used |
 | NMI | Driven only by an optional programmable interval timer, which is stopped after reset |
-| Saving | Like the SNES core: a `.sav` per program, loaded with it; **Load/Save Backup RAM** in the OSD and an **Autosave** option (default Off) that saves when the OSD opens, only if Save RAM changed |
+| Saving | A `.sav` per program, loaded with it, and written back automatically half a second after each burst of writes to Save RAM; no OSD options |
+| Save RAM | 32 KB, to leave block RAM for later phases |
 
 ## 14. Open Questions
 

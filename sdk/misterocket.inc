@@ -16,6 +16,7 @@ MMU_SLOT7       = $FE0E         ; $E000-$FFFF (I/O page $FE00-$FEFF always on to
 ; Page numbers
 PAGE_SDRAM      = $0000         ; + n: SDRAM bytes n*$2000 to n*$2000+$1FFF ($0000-$0FFF)
 PAGE_VRAM       = $8000         ; + n: VRAM bytes n*$2000 to n*$2000+$1FFF (n = 0-15)
+PAGE_SAVE       = $8100         ; + n: Save RAM bytes n*$2000 to n*$2000+$1FFF (n = 0-3)
 PAGE_VDP_TABLES = $8200         ; palette at offset $400 (4 bytes per entry: R, G, B, -)
 
 ; ---------------------------------------------------------------------------
@@ -29,12 +30,34 @@ RANDOM          = $FE14
 LOAD_SIZE       = $FE15         ; 3 bytes, low first
 IRQ_STATUS      = $FE18
 IRQ_ENABLE      = $FE19
+NMI_CTRL        = $FE1A         ; bit 0: run the NMI timer
+NMI_PERIOD      = $FE1B         ; 3 bytes, low first: microseconds between NMIs
 
 IRQ_FRAME       = %00000001     ; write 1 to IRQ_STATUS to clear
 IRQ_KEYBOARD    = %00000010     ; set while the keyboard FIFO has data
 IRQ_RASTER      = %00000100     ; write 1 to IRQ_STATUS to clear
 IRQ_PCM         = %00001000     ; set while PCM_END is non-zero
 IRQ_FM          = %00010000     ; set while a YM2151 timer flag is set (enabled in its register $14)
+IRQ_DMA         = %00100000     ; write 1 to IRQ_STATUS to clear
+
+; ---------------------------------------------------------------------------
+; DMA: addresses are a 13-bit offset and a page, as in the MMU
+; ---------------------------------------------------------------------------
+DMA_SRC         = $FE20         ; 2 bytes, source offset ($0000-$1FFF)
+DMA_SRC_PAGE    = $FE22         ; 2 bytes, source page
+DMA_DST         = $FE24         ; 2 bytes, destination offset
+DMA_DST_PAGE    = $FE26         ; 2 bytes, destination page
+DMA_SRC_STEP    = $FE28         ; 2 bytes, signed, added to the source per byte (1 at reset)
+DMA_DST_STEP    = $FE2A         ; 2 bytes, signed, added to the destination per byte (1 at reset)
+DMA_LEN         = $FE2C         ; 3 bytes, low first: bytes to move
+DMA_FILL        = $FE2F         ; the byte written in fill mode
+DMA_CTRL        = $FE30         ; bit 0: fill, bit 1: start at the next vertical blank
+DMA_START       = $FE31         ; write 1: start, 0: stop; read: bit 7 busy, bit 6 waiting for vblank
+
+DMA_FILL_MODE   = %00000001     ; DMA_CTRL
+DMA_ON_VBLANK   = %00000010
+DMA_BUSY        = %10000000     ; DMA_START
+DMA_WAITING     = %01000000
 
 ; ---------------------------------------------------------------------------
 ; Video
@@ -150,6 +173,10 @@ JOY0_AX         = $FEC2
 JOY0_AY         = $FEC3
 KBD_DATA        = $FED8
 KBD_STATUS      = $FED9
+MOUSE_X         = $FEDA         ; 2 bytes, signed: movement right since the last read of MOUSE_X
+MOUSE_Y         = $FEDC         ; 2 bytes, signed: movement down since the last read of MOUSE_Y
+MOUSE_BTN       = $FEDE         ; bit 0 left, 1 right, 2 middle
+MOUSE_WHEEL     = $FEDF         ; signed: wheel movement since the last read
 
 JOY_RIGHT       = %00000001     ; JOYn_L
 JOY_LEFT        = %00000010

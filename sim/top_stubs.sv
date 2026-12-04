@@ -1,7 +1,7 @@
 // Simulation stand-ins for the framework modules that tb_top doesn't need, or
 // that ModelSim can't compile (the framework's files use names before they
 // declare them, which Quartus accepts):
-//   hps_io       idle HPS: no download, status 0, no input
+//   hps_io       idle HPS: no download, status 0, no input, no SD image
 //   video_mixer  no scandoubler: registers the core's video on ce_pix, the
 //                way the real mixer does with the scandoubler off
 module hps_io #(parameter CONF_STR = "", WIDE = 0) (
@@ -17,6 +17,20 @@ module hps_io #(parameter CONF_STR = "", WIDE = 0) (
 	output      [15:0] joystick_l_analog_0, joystick_l_analog_1, joystick_l_analog_2,
 	output      [15:0] joystick_l_analog_3, joystick_l_analog_4, joystick_l_analog_5,
 	output      [10:0] ps2_key,
+	output      [24:0] ps2_mouse,
+	output      [15:0] ps2_mouse_ext,
+	output             img_mounted,
+	output             img_readonly,
+	output      [63:0] img_size,
+	input       [31:0] sd_lba[1],
+	input        [5:0] sd_blk_cnt[1],
+	input              sd_rd,
+	input              sd_wr,
+	output             sd_ack,
+	output       [8:0] sd_buff_addr,
+	output       [7:0] sd_buff_dout,
+	input        [7:0] sd_buff_din[1],
+	output             sd_buff_wr,
 	output             ioctl_download,
 	output      [15:0] ioctl_index,
 	output             ioctl_wr,
@@ -33,6 +47,10 @@ module hps_io #(parameter CONF_STR = "", WIDE = 0) (
 	assign {joystick_l_analog_0, joystick_l_analog_1, joystick_l_analog_2} = 48'd0;
 	assign {joystick_l_analog_3, joystick_l_analog_4, joystick_l_analog_5} = 48'd0;
 	assign ps2_key = 11'd0;
+	assign ps2_mouse = 25'd0;
+	assign ps2_mouse_ext = 16'd0;
+	assign {img_mounted, img_readonly, img_size} = 66'd0;
+	assign {sd_ack, sd_buff_addr, sd_buff_dout, sd_buff_wr} = 19'd0;
 	assign ioctl_download = 1'b0;
 	assign ioctl_index = 16'd0;
 	assign ioctl_wr = 1'b0;

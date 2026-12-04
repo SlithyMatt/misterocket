@@ -7,7 +7,11 @@
 //   - a CPU step monitor: step lengths, and a check that the CPU's inputs are
 //     stable for 3 clocks before each step (the multicycle constraints)
 //   - check() and report(), which adds the timing and SDRAM checks
-// A testbench instantiates it as `h` and drives reset, joy0 and ps2_key.
+//   - a save file: with sav_mount set, download() mounts it (as MiSTer does
+//     for "FS" entries), and the core's SD reads and writes go to sav[], of
+//     sav_size bytes (0: a new, empty file); sav_wr_blocks counts writes
+// A testbench instantiates it as `h` and drives reset, joy0, ps2_key and
+// ps2_mouse.
 
 `timescale 1ns/1ps
 
@@ -28,6 +32,24 @@ reg   [7:0] ioctl_dout = 8'h00;
 wire        ioctl_wait;
 reg  [31:0] joy0 = 32'd0;
 reg  [10:0] ps2_key = 11'd0;
+reg  [24:0] ps2_mouse = 25'd0;
+reg  [15:0] ps2_mouse_ext = 16'd0;
+
+// Save file
+reg         sav_mount = 1'b0;
+integer     sav_size = 0;
+integer     sav_wr_blocks = 0, sav_rd_blocks = 0;
+reg   [7:0] sav [0:32767];
+reg         img_mounted = 1'b0;
+reg  [63:0] img_size = 64'd0;
+wire [31:0] ss_lba;
+wire        ss_rd, ss_wr;
+reg         ss_ack = 1'b0;
+reg   [8:0] ss_buff_addr = 9'd0;
+reg   [7:0] ss_buff_dout = 8'd0;
+wire  [7:0] ss_buff_din;
+reg         ss_buff_wr = 1'b0;
+wire        saving;
 
 wire        sd_ready, sd_start, sd_we, sd_busy, sd_done;
 wire [24:0] sd_addr;
@@ -51,6 +73,20 @@ mr_core dut (
 	.joy0(joy0), .joy1(32'd0), .joy2(32'd0), .joy3(32'd0), .joy4(32'd0), .joy5(32'd0),
 	.ana0(16'd0), .ana1(16'd0), .ana2(16'd0), .ana3(16'd0), .ana4(16'd0), .ana5(16'd0),
 	.ps2_key(ps2_key),
+	.ps2_mouse(ps2_mouse),
+	.ps2_mouse_ext(ps2_mouse_ext),
+	.img_mounted(img_mounted),
+	.img_readonly(1'b0),
+	.img_size(img_size),
+	.sd_lba(ss_lba),
+	.sd_rd(ss_rd),
+	.sd_wr(ss_wr),
+	.sd_ack(ss_ack),
+	.sd_buff_addr(ss_buff_addr),
+	.sd_buff_dout(ss_buff_dout),
+	.sd_buff_din(ss_buff_din),
+	.sd_buff_wr(ss_buff_wr),
+	.saving(saving),
 	.sd_ready(sd_ready),
 	.sd_start(sd_start),
 	.sd_we(sd_we),
@@ -234,10 +270,55 @@ task download(input integer size);
 			@(posedge clk);
 			while (ioctl_wait) @(posedge clk);
 		end
+		if (sav_mount) begin
+			// MiSTer mounts the save file at the end of the download
+			@(posedge clk);
+			img_size <= sav_size;
+			img_mounted <= 1'b1;
+			@(posedge clk);
+			img_mounted <= 1'b0;
+		end
 		@(posedge clk);
 		ioctl_download <= 1'b0;
 	end
 endtask
+
+// The HPS side of the save file: one 512-byte block per request, like
+// hps_io (sd_ack while the block moves, sd_buff_wr for each byte read)
+initial begin : sd_image
+	integer i, base;
+	reg wr;
+	forever begin
+		@(posedge clk);
+		if (ss_rd || ss_wr) begin
+			wr = ss_wr;
+			base = ss_lba[5:0] * 512;
+			repeat (20) @(posedge clk);
+			ss_ack <= 1'b1;
+			for (i = 0; i < 512; i = i + 1) begin
+				ss_buff_addr <= i;
+				if (!wr) begin
+					ss_buff_dout <= (base + i < sav_size) ? sav[base + i] : 8'hFF;
+					ss_buff_wr <= 1'b1;
+					@(posedge clk);
+					ss_buff_wr <= 1'b0;
+					repeat (2) @(posedge clk);
+				end
+				else begin
+					repeat (3) @(posedge clk);
+					sav[base + i] = ss_buff_din;
+				end
+			end
+			ss_ack <= 1'b0;
+			if (wr) begin
+				sav_wr_blocks = sav_wr_blocks + 1;
+				if (sav_size < base + 512) sav_size = base + 512;
+			end
+			else sav_rd_blocks = sav_rd_blocks + 1;
+			repeat (2) @(posedge clk);
+		end
+	end
+end
 
 task wait_frames(input integer n);
 	integer target;
