@@ -433,7 +433,12 @@ always @(posedge clk) begin
 	if (dispatch) begin
 		cpu_reset_n <= cpu_run;
 		cpu_irq_n <= ~|(irq_status & irq_enable);
-		cpu_nmi_n <= !(nmi_pend && cpu_nmi_n);	// low for one step per expiry
+		// NMI: low for one step per expiry, and never while the CPU is stopped.
+		// The CPU keeps an NMI it sees while held in reset, and its reset doesn't
+		// clear it, so a timer still running from the last program (it stops only
+		// when a download ends) would otherwise send the new program to the old
+		// one's NMI vector as it starts.
+		cpu_nmi_n <= !(cpu_run && nmi_pend && cpu_nmi_n);
 		din_sd <= 1'b0;
 
 		if (!access) data_ok <= 1'b1;

@@ -22,6 +22,8 @@
 #                 the mouse cursor and the NMI clock
 #   make stream   tb_stream: the streaming demo (demo/stream.asm): setting up
 #                 a data file, streaming it, and the snow of 448 sprites
+#   make reload   tb_reload: loading a program over one that runs the NMI
+#                 timer (sim/reload_a.asm, sim/reload_b.asm)
 #   make demo     assemble the demos into demo/*.R88 (not tracked in git)
 #   make clean
 
@@ -34,7 +36,7 @@ HARNESS := harness.sv sdram_model.sv
 INC := ../sdk/misterocket.inc
 SDK := $(wildcard ../sdk/*.inc ../sdk/*.asm)
 
-.PHONY: all core hello bringup top vdp video apu audio p4 p5 system stream demo clean
+.PHONY: all core hello bringup top vdp video apu audio p4 p5 system stream reload demo clean
 all: core hello
 
 core: build/tb_core.vvp test_prog.mem
@@ -82,6 +84,19 @@ build/system.R88: ../demo/system.asm $(SDK) $(R88ASM)
 build/tb_system.vvp: tb_system.sv $(HARNESS) $(RTL) $(CPU)
 	mkdir -p build
 	iverilog -g2012 -DSIMULATION -s tb_system -o $@ tb_system.sv $(HARNESS) $(RTL) $(CPU)
+
+reload: build/tb_reload.vvp build/reload_a.R88 build/reload_b.R88
+	vvp -n build/tb_reload.vvp
+
+build/reload_a.R88: reload_a.asm $(INC) $(R88ASM)
+	$(R88ASM) -o $@ $(INC) reload_a.asm
+
+build/reload_b.R88: reload_b.asm $(INC) $(R88ASM)
+	$(R88ASM) -o $@ $(INC) reload_b.asm
+
+build/tb_reload.vvp: tb_reload.sv $(HARNESS) $(RTL) $(CPU)
+	mkdir -p build
+	iverilog -g2012 -DSIMULATION -s tb_reload -o $@ tb_reload.sv $(HARNESS) $(RTL) $(CPU)
 
 stream: build/tb_stream.vvp build/stream.R88
 	vvp -n build/tb_stream.vvp
