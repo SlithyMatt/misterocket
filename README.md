@@ -23,11 +23,16 @@ Open `MiSTeRocket.qpf` in Quartus Prime 17.0.x (the MiSTer standard) and compile
 `sys/` is the MiSTer framework from [Template_MiSTer](https://github.com/MiSTer-devel/Template_MiSTer) (commit d6324f2), unmodified.
 
 ## Writing Programs
-Assemble with `r88asm` from the ROCKET88 repository (in `rtl/rocket88/tools/r88asm`; `make` builds it). Pass the hardware definitions first, and any library files such as the font after your program:
+The [SDK](sdk) has everything for writing programs in assembly: the hardware definitions, startup code, and a library of routines for interrupts, arithmetic, memory, text, input, video, sound, the data disk and Save RAM. Start from [sdk/template.asm](sdk/template.asm), and see [sdk/README.md](sdk/README.md).
+
+Assemble with `r88asm` from the ROCKET88 repository (in `rtl/rocket88/tools/r88asm`; `make` builds it), with the SDK on the include path:
+```
+r88asm -I sdk -o game.R88 game.asm
+```
+A program that doesn't use the SDK can list the files instead: the hardware definitions first, then the program (starting with `.org $0000`), then any library files such as the font:
 ```
 r88asm -o game.R88 sdk/misterocket.inc game.asm sdk/font8x8.asm
 ```
-Start the program with `.org $0000`.
 
 ## Emulator
 [emu](emu) has `mremu`, an emulator of the whole core for Linux, macOS and Windows, written in C with SDL2. Build it with `make` in `emu` (it needs SDL2), then run a program with `./mremu game.R88`. See [emu/README.md](emu/README.md) for its options, keys and accuracy.

@@ -84,6 +84,8 @@ What is approximate:
 | `--event N,joyP,HEX` | From frame N on, player P's (0-5) buttons are HEX, in the bit order of JOYn_L and JOYn_H (`10` is A, `800` Start) |
 | `--event N,key,HEX` | At frame N, press the key with PS/2 code HEX (add 100 for an extended key: `174` is the right arrow) |
 | `--event N,keyup,HEX` | At frame N, release it |
+| `--event N,mousex,HEX` | At frame N, move the mouse right by HEX, a 16-bit value (`FFF6` is 10 to the left); `mousey` moves it down |
+| `--event N,mousebtn,HEX` | From frame N, the mouse buttons are HEX (bit 0 left, 1 right, 2 middle) |
 
 For example, this checks that the bring-up test turns white while a button is held:
 ```

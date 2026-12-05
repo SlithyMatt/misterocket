@@ -200,7 +200,7 @@ static void poll_pads(void)
 /* ------------------------------------------------------------------------
  * Scripted input and output files, for testing without a display
  * ---------------------------------------------------------------------- */
-typedef struct { long frame; int kind; int n; unsigned v; } script_ev;	/* kind 0 joy, 1 key, 2 keyup */
+typedef struct { long frame; int kind; int n; unsigned v; } script_ev;	/* kind 0 joy, 1 key, 2 keyup, 3-5 mouse x, y, buttons */
 static script_ev script[256];
 static int nscript;
 
@@ -217,6 +217,9 @@ static int parse_event(const char *s)
 	}
 	else if (!strcmp(kind, "key")) e.kind = 1;
 	else if (!strcmp(kind, "keyup")) e.kind = 2;
+	else if (!strcmp(kind, "mousex")) e.kind = 3;
+	else if (!strcmp(kind, "mousey")) e.kind = 4;
+	else if (!strcmp(kind, "mousebtn")) e.kind = 5;
 	else return -1;
 	script[nscript++] = e;
 	return 0;
@@ -229,6 +232,9 @@ static void run_script(long frame, uint16_t script_joy[6])
 		script_ev *e = &script[i];
 		if (e->frame != frame) continue;
 		if (e->kind == 0) script_joy[e->n] = (uint16_t)e->v;
+		else if (e->kind == 3) mr_mouse_move(&M, (int16_t)e->v, 0);
+		else if (e->kind == 4) mr_mouse_move(&M, 0, (int16_t)e->v);
+		else if (e->kind == 5) M.mouse_btn = (uint8_t)(e->v & 7);
 		else mr_key_event(&M, (e->v >> 8) & 1, e->kind == 2, (uint8_t)e->v);
 	}
 }
@@ -312,6 +318,9 @@ static void usage(void)
 	"      --event N,joyP,HEX     from frame N, player P's buttons are HEX\n"
 	"      --event N,key,HEX      at frame N, press a key (PS/2 code; +100 for E0)\n"
 	"      --event N,keyup,HEX    at frame N, release it\n"
+	"      --event N,mousex,HEX   at frame N, move the mouse right (16-bit,\n"
+	"                             so FFF6 is 10 left); mousey: down\n"
+	"      --event N,mousebtn,HEX from frame N, the mouse buttons are HEX\n"
 	"\n"
 	"Keys: F12 reset, F11 full screen, F10 release the mouse, F9 keyboard as\n"
 	"controller (arrows, Z A, X B, A X, S Y, Q L, W R, Backspace Select,\n"
