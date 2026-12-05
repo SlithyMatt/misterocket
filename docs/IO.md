@@ -50,7 +50,7 @@ At reset, the first 64 KB of SDRAM (and of the file) therefore appears flat.
 The default palette is RGB 3-3-2. Index bits 7-5 are red, bits 4-2 green and bits 1-0 blue, each scaled to the full 0-255 range. So $00 is black, $FF is white, $E0 is red, $1C is green and $03 is blue.
 
 ## Timing
-The CPU runs at up to 12.5 MHz (8 clocks of 100 MHz per microcode step). Steps that read SDRAM take 10 clocks. All other steps take 8, including SDRAM writes, which complete in the background. About once every 7.5 µs an SDRAM access waits for a refresh, adding up to 7 clocks. A typical program averages about 12 MHz.
+The CPU runs at up to 12.5 MHz (8 clocks of 100 MHz per microcode step). Steps that read SDRAM take 11 clocks, and steps that read VRAM, the sprite table and palette, Save RAM or the disk buffer take 9. All other steps take 8, including writes, which complete in the background. About once every 7.5 µs an SDRAM access waits for a refresh, adding up to 7 clocks. A typical program averages about 12 MHz.
 
 ## Video
 There are two modes, both at about 60 Hz. **Low-res** is 320×240 with a 15.7 kHz line rate (240p), the default. **High-res** is 640×480 with a 31.5 kHz line rate (480p). VID_CTRL bit 7 selects the mode, and a change takes effect at the start of the next frame. In low-res there are 262 lines (240 visible); in high-res, 525 (480 visible).
