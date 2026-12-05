@@ -20,6 +20,8 @@
 #                 data disk (sim/test_p5.asm)
 #   make system   tb_system: the system demo (demo/system.asm): Save RAM counts,
 #                 the mouse cursor and the NMI clock
+#   make stream   tb_stream: the streaming demo (demo/stream.asm): setting up
+#                 a data file, streaming it, and the snow of 448 sprites
 #   make demo     assemble the demos into demo/*.R88 (not tracked in git)
 #   make clean
 
@@ -31,7 +33,7 @@ RTL := ../rtl/mr_core.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv ../rtl/mr_input.sv
 HARNESS := harness.sv sdram_model.sv
 INC := ../sdk/misterocket.inc
 
-.PHONY: all core hello bringup top vdp video apu audio p4 p5 system demo clean
+.PHONY: all core hello bringup top vdp video apu audio p4 p5 system stream demo clean
 all: core hello
 
 core: build/tb_core.vvp test_prog.mem
@@ -40,8 +42,8 @@ core: build/tb_core.vvp test_prog.mem
 hello: build/tb_hello.vvp build/hello.R88
 	vvp -n build/tb_hello.vvp
 
-demo: build/hello.R88 build/video.R88 build/audio.R88 build/system.R88
-	cp build/hello.R88 build/video.R88 build/audio.R88 build/system.R88 ../demo/
+demo: build/hello.R88 build/video.R88 build/audio.R88 build/system.R88 build/stream.R88
+	cp build/hello.R88 build/video.R88 build/audio.R88 build/system.R88 build/stream.R88 ../demo/
 
 $(R88ASM): $(R88)/tools/r88asm/r88asm.c
 	mkdir -p build
@@ -79,6 +81,16 @@ build/system.R88: ../demo/system.asm ../sdk/font8x8.asm $(INC) $(R88ASM)
 build/tb_system.vvp: tb_system.sv $(HARNESS) $(RTL) $(CPU)
 	mkdir -p build
 	iverilog -g2012 -DSIMULATION -s tb_system -o $@ tb_system.sv $(HARNESS) $(RTL) $(CPU)
+
+stream: build/tb_stream.vvp build/stream.R88
+	vvp -n build/tb_stream.vvp
+
+build/stream.R88: ../demo/stream.asm ../sdk/font8x8.asm $(INC) $(R88ASM)
+	$(R88ASM) -o $@ -l build/stream.lst $(INC) ../demo/stream.asm ../sdk/font8x8.asm
+
+build/tb_stream.vvp: tb_stream.sv $(HARNESS) $(RTL) $(CPU)
+	mkdir -p build
+	iverilog -g2012 -DSIMULATION -s tb_stream -o $@ tb_stream.sv $(HARNESS) $(RTL) $(CPU)
 
 build/hello.R88: ../demo/hello.asm ../sdk/font8x8.asm $(INC) $(R88ASM)
 	$(R88ASM) -o $@ -l build/hello.lst $(INC) ../demo/hello.asm ../sdk/font8x8.asm
@@ -143,4 +155,4 @@ build/tb_audio.vvp: tb_audio.sv $(HARNESS) $(RTL) $(CPU)
 	iverilog -g2012 -DSIMULATION -s tb_audio -o $@ tb_audio.sv $(HARNESS) $(RTL) $(CPU)
 
 clean:
-	rm -rf build test_prog.mem test_p4.mem test_p5.mem frame.ppm hello.ppm video.ppm video_hires.ppm system.ppm audio.raw jt51.raw
+	rm -rf build test_prog.mem test_p4.mem test_p5.mem frame.ppm hello.ppm video.ppm video_hires.ppm system.ppm stream.ppm audio.raw jt51.raw
