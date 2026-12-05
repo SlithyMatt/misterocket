@@ -49,6 +49,7 @@ sim/top.bmp
 sim/video.ppm
 sim/video_hires.ppm
 sim/system.ppm
+sim/stream.ppm
 sim/audio.raw
 sim/jt51.raw
 sim/jt51_cmd.txt
