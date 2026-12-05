@@ -29,6 +29,9 @@ r88asm -o game.R88 sdk/misterocket.inc game.asm sdk/font8x8.asm
 ```
 Start the program with `.org $0000`.
 
+## Emulator
+[emu](emu) has `mremu`, an emulator of the whole core for Linux, macOS and Windows, written in C with SDL2. Build it with `make` in `emu` (it needs SDL2), then run a program with `./mremu game.R88`. See [emu/README.md](emu/README.md) for its options, keys and accuracy.
+
 ## Hello, World! Demo
 [demo/hello.asm](demo/hello.asm) is a smoke test for a new build. It shows "Hello, World!" with its color cycling. Each new button press on any controller, or key press on the keyboard, changes the background color. A prebuilt `hello.R88` is attached to each [GitHub release](https://github.com/SlithyMatt/misterocket/releases); `.R88` binaries are not kept in the repository. To build it yourself, from the repository root:
 ```

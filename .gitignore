@@ -54,3 +54,8 @@ sim/audio.raw
 sim/jt51.raw
 sim/jt51_cmd.txt
 sim/transcript
+emu/mremu
+emu/mremu.exe
+emu/opm.o
+emu/tests/out/
+demo/*.sav
