@@ -15,7 +15,7 @@ Then, in `emu`:
 ```
 make
 ```
-`make test` runs headless checks (it needs python3): the CPU against every example and cycle count in the ROCKET88 instruction docs (with `rtl/rocket88/tools/check_doc_examples.py`), and the emulator against the demos.
+`make test` runs headless checks (it needs python3): the CPU against every example and cycle count in the ROCKET88 instruction docs (with `rtl/rocket88/tools/check_doc_examples.py`), loading and resetting over a program that runs the NMI timer (as `sim/tb_reload.sv` does on the RTL), and the emulator against the demos.
 
 ## Running
 ```

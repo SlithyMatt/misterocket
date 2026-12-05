@@ -39,6 +39,15 @@ EOF
 ${CC:-gcc} -std=c99 -O2 -o $OUT/cputrace tests/cputrace.c cpu.c
 check "CPU matches the instruction docs" python3 tests/cpu_docs.py $OUT/cputrace
 
+# Loading or resetting: no NMI from the program before (as sim/tb_reload.sv)
+$ASM -o $OUT/reload_a.R88 $ROOT/sdk/misterocket.inc $ROOT/sim/reload_a.asm >/dev/null
+$ASM -o $OUT/reload_b.R88 $ROOT/sdk/misterocket.inc $ROOT/sim/reload_b.asm >/dev/null
+${CC:-gcc} -std=c99 -O2 -o $OUT/reload_test tests/reload_test.c machine.c cpu.c vdp.c apu.c opm.o
+reload() {
+	$OUT/reload_test $OUT/reload_a.R88 $OUT/reload_b.R88 >$OUT/reload.txt && echo ok || grep FAIL $OUT/reload.txt
+}
+check "no stale NMI after loading or Reset" reload
+
 # Bring-up test: green after 30 frame interrupts, white while a button is down
 $EMU --headless --no-save --frames 45 --screenshot $OUT/bringup.ppm $OUT/bringup.R88
 check "bring-up passes (green)" color $OUT/bringup.ppm "0 255 0"
