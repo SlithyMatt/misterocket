@@ -23,7 +23,7 @@ Open `MiSTeRocket.qpf` in Quartus Prime 17.0.x (the MiSTer standard) and compile
 `sys/` is the MiSTer framework from [Template_MiSTer](https://github.com/MiSTer-devel/Template_MiSTer) (commit d6324f2), unmodified.
 
 ## Writing Programs
-The [SDK](sdk) has everything for writing programs in assembly: the hardware definitions, startup code, and a library of routines for interrupts, arithmetic, memory, text, input, video, sound, the data disk and Save RAM. Start from [sdk/template.asm](sdk/template.asm), and see [sdk/README.md](sdk/README.md).
+The [SDK](sdk) has everything for writing programs in assembly: the hardware definitions, startup code, and a library of routines for interrupts, arithmetic, memory, text, input, video, sound, the data disk and Save RAM. Start from [sdk/template.asm](sdk/template.asm), and see [sdk/README.md](sdk/README.md). All the demos except the bring-up test are built with it, and run on hardware and in the emulator.
 
 Assemble with `r88asm` from the ROCKET88 repository (in `rtl/rocket88/tools/r88asm`; `make` builds it), with the SDK on the include path:
 ```
