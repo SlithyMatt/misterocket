@@ -4,7 +4,7 @@
 //   hps_io       idle HPS: no download, status 0, no input, no SD image
 //   video_mixer  no scandoubler: registers the core's video on ce_pix, the
 //                way the real mixer does with the scandoubler off
-module hps_io #(parameter CONF_STR = "", WIDE = 0) (
+module hps_io #(parameter CONF_STR = "", WIDE = 0, VDNUM = 1) (
 	input              clk_sys,
 	inout       [45:0] HPS_BUS,
 	output      [35:0] EXT_BUS,
@@ -19,17 +19,17 @@ module hps_io #(parameter CONF_STR = "", WIDE = 0) (
 	output      [10:0] ps2_key,
 	output      [24:0] ps2_mouse,
 	output      [15:0] ps2_mouse_ext,
-	output             img_mounted,
+	output [VDNUM-1:0] img_mounted,
 	output             img_readonly,
 	output      [63:0] img_size,
-	input       [31:0] sd_lba[1],
-	input        [5:0] sd_blk_cnt[1],
-	input              sd_rd,
-	input              sd_wr,
-	output             sd_ack,
+	input       [31:0] sd_lba[VDNUM],
+	input        [5:0] sd_blk_cnt[VDNUM],
+	input  [VDNUM-1:0] sd_rd,
+	input  [VDNUM-1:0] sd_wr,
+	output [VDNUM-1:0] sd_ack,
 	output       [8:0] sd_buff_addr,
 	output       [7:0] sd_buff_dout,
-	input        [7:0] sd_buff_din[1],
+	input        [7:0] sd_buff_din[VDNUM],
 	output             sd_buff_wr,
 	output             ioctl_download,
 	output      [15:0] ioctl_index,
@@ -49,8 +49,10 @@ module hps_io #(parameter CONF_STR = "", WIDE = 0) (
 	assign ps2_key = 11'd0;
 	assign ps2_mouse = 25'd0;
 	assign ps2_mouse_ext = 16'd0;
-	assign {img_mounted, img_readonly, img_size} = 66'd0;
-	assign {sd_ack, sd_buff_addr, sd_buff_dout, sd_buff_wr} = 19'd0;
+	assign img_mounted = '0;
+	assign {img_readonly, img_size} = 65'd0;
+	assign sd_ack = '0;
+	assign {sd_buff_addr, sd_buff_dout, sd_buff_wr} = 18'd0;
 	assign ioctl_download = 1'b0;
 	assign ioctl_index = 16'd0;
 	assign ioctl_wr = 1'b0;

@@ -16,6 +16,8 @@
 #                 writes its output to audio.raw
 #   make p4       tb_p4: DMA, Save RAM and its save file, the NMI timer and the
 #                 mouse (sim/test_p4.asm)
+#   make p5       tb_p5: the second DMA channel, the sprite multiplexer and the
+#                 data disk (sim/test_p5.asm)
 #   make system   tb_system: the system demo (demo/system.asm): Save RAM counts,
 #                 the mouse cursor and the NMI clock
 #   make demo     assemble the demos into demo/*.R88 (not tracked in git)
@@ -25,11 +27,11 @@ R88 := ../rtl/rocket88
 R88ASM := build/r88asm
 CPU := $(R88)/verilog/Rocket88.v $(wildcard $(R88)/verilog/r88_*.v)
 JT51 := $(wildcard ../rtl/jt51/hdl/jt51*.v)
-RTL := ../rtl/mr_core.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv ../rtl/mr_input.sv ../rtl/mr_sdram.sv ../rtl/mr_apu.sv ../rtl/mr_dma.sv ../rtl/mr_save.sv $(JT51)
+RTL := ../rtl/mr_core.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv ../rtl/mr_input.sv ../rtl/mr_sdram.sv ../rtl/mr_apu.sv ../rtl/mr_dma.sv ../rtl/mr_save.sv ../rtl/mr_disk.sv $(JT51)
 HARNESS := harness.sv sdram_model.sv
 INC := ../sdk/misterocket.inc
 
-.PHONY: all core hello bringup top vdp video apu audio p4 system demo clean
+.PHONY: all core hello bringup top vdp video apu audio p4 p5 system demo clean
 all: core hello
 
 core: build/tb_core.vvp test_prog.mem
@@ -57,6 +59,16 @@ test_p4.mem: test_p4.asm $(INC) $(R88ASM)
 build/tb_p4.vvp: tb_p4.sv $(HARNESS) $(RTL) $(CPU)
 	mkdir -p build
 	iverilog -g2012 -DSIMULATION -s tb_p4 -o $@ tb_p4.sv $(HARNESS) $(RTL) $(CPU)
+
+p5: build/tb_p5.vvp test_p5.mem
+	vvp -n build/tb_p5.vvp
+
+test_p5.mem: test_p5.asm $(INC) $(R88ASM)
+	$(R88ASM) -f mem -o $@ -l build/test_p5.lst $(INC) test_p5.asm
+
+build/tb_p5.vvp: tb_p5.sv $(HARNESS) $(RTL) $(CPU)
+	mkdir -p build
+	iverilog -g2012 -DSIMULATION -s tb_p5 -o $@ tb_p5.sv $(HARNESS) $(RTL) $(CPU)
 
 system: build/tb_system.vvp build/system.R88
 	vvp -n build/tb_system.vvp
@@ -131,4 +143,4 @@ build/tb_audio.vvp: tb_audio.sv $(HARNESS) $(RTL) $(CPU)
 	iverilog -g2012 -DSIMULATION -s tb_audio -o $@ tb_audio.sv $(HARNESS) $(RTL) $(CPU)
 
 clean:
-	rm -rf build test_prog.mem test_p4.mem frame.ppm hello.ppm video.ppm video_hires.ppm system.ppm audio.raw jt51.raw
+	rm -rf build test_prog.mem test_p4.mem test_p5.mem frame.ppm hello.ppm video.ppm video_hires.ppm system.ppm audio.raw jt51.raw

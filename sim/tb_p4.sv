@@ -58,17 +58,17 @@ end
 integer dma_t0 = 0, dma_clk = 0, dma_len0 = 0;
 always @(posedge h.clk) begin
 	dma_clk = dma_clk + 1;
-	if (h.dut.dma.st == 3'd2 && h.dut.dma.len != 0 && dma_t0 == 0) begin
+	if (h.dut.dma0.st == 3'd2 && h.dut.dma0.len != 0 && dma_t0 == 0) begin
 		dma_t0 = dma_clk;
-		dma_len0 = h.dut.dma.len;
-		$display("DMA start: %h -> %h, %0d bytes, steps %h %h, ctrl %b", h.dut.dma.src, h.dut.dma.dst, h.dut.dma.len, h.dut.dma.src_step, h.dut.dma.dst_step, {h.dut.dma.vb_mode, h.dut.dma.fill_mode});
+		dma_len0 = h.dut.dma0.len;
+		$display("DMA start: %h -> %h, %0d bytes, steps %h %h, ctrl %b", h.dut.dma0.src, h.dut.dma0.dst, h.dut.dma0.len, h.dut.dma0.src_step, h.dut.dma0.dst_step, {h.dut.dma0.vb_mode, h.dut.dma0.fill_mode});
 	end
-	if (h.dut.dma.done) begin
+	if (h.dut.dma0.done) begin
 		if (dma_len0 > 0)
 			$display("DMA: %0d bytes in %0d clocks, %0.1f per byte", dma_len0, dma_clk - dma_t0, (dma_clk - dma_t0) * 1.0 / dma_len0);
 		dma_t0 = 0;
 	end
-	if (h.dut.dma.st == 3'd0) dma_t0 = 0;
+	if (h.dut.dma0.st == 3'd0) dma_t0 = 0;
 end
 
 

@@ -1,12 +1,13 @@
 // MiSTeRocket - DMA
 //
-// One channel that copies or fills bytes between physical addresses, given as
+// A channel that copies or fills bytes between physical addresses, given as
 // a page and an offset like the MMU's (page $0000-$0FFF SDRAM, $8000-$800F
-// VRAM, $8100-$8103 Save RAM, $8200 the sprite table and palette; anything
-// else reads $FF and ignores writes). Each address is 29 bits, {page, offset}:
+// VRAM, $8100-$8103 Save RAM, $8200-$8201 the sprite table and palette,
+// $8300-$8301 the disk buffer; anything else reads $FF and ignores writes).
+// The core has two. Each address is 29 bits, {page, offset}:
 // stepping past the end of an 8 KB page carries into the page number.
 //
-// Registers ($FE20 + reg_addr):
+// Registers ($FE20 + reg_addr for channel 0, $FEA0 + reg_addr for channel 1):
 //   $00-$01  DMA_SRC     source offset (13 bits)
 //   $02-$03  DMA_SRC_PG  source page
 //   $04-$05  DMA_DST     destination offset (13 bits)
@@ -48,7 +49,7 @@ module mr_dma (
 	input       [7:0] sd_rdata,
 
 	output reg        l_req = 1'b0,
-	output reg  [1:0] l_tgt = 2'd0,		// 0: VRAM, 1: sprite table and palette, 2: Save RAM
+	output reg  [1:0] l_tgt = 2'd0,		// 0: VRAM, 1: sprite table and palette, 2: Save RAM, 3: disk buffer
 	output reg [16:0] l_addr = 17'd0,
 	output reg        l_we = 1'b0,
 	output reg  [7:0] l_wdata = 8'd0,
@@ -64,22 +65,29 @@ reg [23:0] len = 24'd0;
 reg  [7:0] fill = 8'd0;
 reg        fill_mode = 1'b0, vb_mode = 1'b0;
 
-// Regions: 0 SDRAM, 1 VRAM, 2 sprite table and palette, 3 Save RAM, 4 open
+// Regions: 0 SDRAM, 1 VRAM, 2 sprite table and palette, 3 Save RAM, 4 disk
+// buffer, 7 open. Regions 1-4 are local-port targets 0-3.
+localparam [2:0] R_OPEN = 3'd7;
 function [2:0] region(input [28:0] a);
 	if (a[28:25] == 4'h0) region = 3'd0;
 	else if (a[28:17] == 12'h800) region = 3'd1;
-	else if (a[28:13] == 16'h8200) region = 3'd2;
+	else if (a[28:14] == 15'h4100) region = 3'd2;
 	else if (a[28:15] == 14'h2040) region = 3'd3;
-	else region = 3'd4;
+	else if (a[28:14] == 15'h4180) region = 3'd4;
+	else region = R_OPEN;
 endfunction
 
 // Local-port address for each region
 function [16:0] laddr(input [2:0] r, input [28:0] a);
 	case (r)
 		3'd1: laddr = a[16:0];
-		3'd2: laddr = {4'd0, a[12:0]};
-		default: laddr = {2'd0, a[14:0]};
+		3'd3: laddr = {2'd0, a[14:0]};
+		default: laddr = {3'd0, a[13:0]};
 	endcase
+endfunction
+
+function [1:0] ltgt(input [2:0] r);
+	ltgt = r[1:0] - 2'd1;
 endfunction
 
 localparam [2:0] S_IDLE = 3'd0, S_VB = 3'd1, S_RD = 3'd2, S_RD_SD = 3'd3,
@@ -108,7 +116,7 @@ always @(posedge clk) begin
 				if (!stop) done <= 1'b1;
 				st <= S_IDLE;
 			end
-			else if (fill_mode || src_r == 3'd4) begin
+			else if (fill_mode || src_r == R_OPEN) begin
 				data <= fill_mode ? fill : 8'hFF;
 				st <= S_WR;
 			end
@@ -120,7 +128,7 @@ always @(posedge clk) begin
 			end
 			else begin
 				l_req <= 1'b1;
-				l_tgt <= src_r[1:0] == 2'd3 ? 2'd2 : src_r[1:0] - 2'd1;
+				l_tgt <= ltgt(src_r);
 				l_addr <= laddr(src_r, src);
 				l_we <= 1'b0;
 				l_wait <= 2'd0;
@@ -156,9 +164,9 @@ always @(posedge clk) begin
 				sd_wdata <= data;
 				st <= S_WR_SD;
 			end
-			else if (dst_r != 3'd4) begin
+			else if (dst_r != R_OPEN) begin
 				l_req <= 1'b1;
-				l_tgt <= dst_r[1:0] == 2'd3 ? 2'd2 : dst_r[1:0] - 2'd1;
+				l_tgt <= ltgt(dst_r);
 				l_addr <= laddr(dst_r, dst);
 				l_we <= 1'b1;
 				l_wdata <= data;

@@ -40,8 +40,8 @@ assign HDMI_BOB_DEINT = 0;
 assign AUDIO_S = 1;			// signed
 assign AUDIO_MIX = 0;		// full stereo
 
-wire   saving;
-assign LED_DISK = {1'b0, saving};	// on while Save RAM is written to the SD card
+wire   saving, disk_active;
+assign LED_DISK = {1'b0, saving | disk_active};	// on while Save RAM is written, or the data disk is used
 assign LED_POWER = 0;
 reg osd_btn = 1'b0;				// opens the OSD at start (see below)
 assign BUTTONS = {1'b0, osd_btn};
@@ -62,6 +62,7 @@ localparam CONF_STR = {
 	"MiSTeRocket;;",
 	"-;",
 	"FS1,R88,Load Program;",	// S: mount the program's save file as SD image 0
+	"SC1,DAT,Mount Data;",		// the data disk, SD image 1, remembered by MiSTer
 	"-;",
 	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"O[5:3],Scandoubler Fx,None,HQ2x,CRT 25%,CRT 50%,CRT 75%;",
@@ -91,15 +92,18 @@ wire [26:0] ioctl_addr;
 wire  [7:0] ioctl_dout;
 wire        ioctl_wait;
 
-wire        img_mounted, img_readonly;
+// SD image 0: the save file; 1: the data disk
+wire  [1:0] img_mounted;
+wire        img_readonly;
 wire [63:0] img_size;
-wire [31:0] sd_lba;
-wire        sd_rd, sd_wr, sd_ack;
+wire [31:0] sd_lba, disk_lba;
+wire        sd_rd, sd_wr, disk_rd, disk_wr;
+wire  [1:0] sd_ack;
 wire  [8:0] sd_buff_addr;
-wire  [7:0] sd_buff_dout, sd_buff_din;
+wire  [7:0] sd_buff_dout, sd_buff_din, disk_buff_din;
 wire        sd_buff_wr;
 
-hps_io #(.CONF_STR(CONF_STR)) hps_io
+hps_io #(.CONF_STR(CONF_STR), .VDNUM(2)) hps_io
 (
 	.clk_sys(clk_sys),
 	.HPS_BUS(HPS_BUS),
@@ -132,14 +136,14 @@ hps_io #(.CONF_STR(CONF_STR)) hps_io
 	.img_mounted(img_mounted),
 	.img_readonly(img_readonly),
 	.img_size(img_size),
-	.sd_lba('{sd_lba}),
-	.sd_blk_cnt('{6'd0}),
-	.sd_rd(sd_rd),
-	.sd_wr(sd_wr),
+	.sd_lba('{sd_lba, disk_lba}),
+	.sd_blk_cnt('{6'd0, 6'd0}),
+	.sd_rd({disk_rd, sd_rd}),
+	.sd_wr({disk_wr, sd_wr}),
 	.sd_ack(sd_ack),
 	.sd_buff_addr(sd_buff_addr),
 	.sd_buff_dout(sd_buff_dout),
-	.sd_buff_din('{sd_buff_din}),
+	.sd_buff_din('{sd_buff_din, disk_buff_din}),
 	.sd_buff_wr(sd_buff_wr),
 
 	.ioctl_download(ioctl_download),
@@ -193,18 +197,26 @@ mr_core core
 	.ps2_mouse(ps2_mouse),
 	.ps2_mouse_ext(ps2_mouse_ext),
 
-	.img_mounted(img_mounted),
+	.img_mounted(img_mounted[0]),
 	.img_readonly(img_readonly),
 	.img_size(img_size),
 	.sd_lba(sd_lba),
 	.sd_rd(sd_rd),
 	.sd_wr(sd_wr),
-	.sd_ack(sd_ack),
+	.sd_ack(sd_ack[0]),
 	.sd_buff_addr(sd_buff_addr),
 	.sd_buff_dout(sd_buff_dout),
 	.sd_buff_din(sd_buff_din),
 	.sd_buff_wr(sd_buff_wr),
 	.saving(saving),
+
+	.disk_mounted(img_mounted[1]),
+	.disk_lba(disk_lba),
+	.disk_rd(disk_rd),
+	.disk_wr(disk_wr),
+	.disk_ack(sd_ack[1]),
+	.disk_buff_din(disk_buff_din),
+	.disk_active(disk_active),
 
 	.sd_ready(sd_ready),
 	.sd_start(sd_start),

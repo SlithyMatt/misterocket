@@ -17,7 +17,9 @@ MMU_SLOT7       = $FE0E         ; $E000-$FFFF (I/O page $FE00-$FEFF always on to
 PAGE_SDRAM      = $0000         ; + n: SDRAM bytes n*$2000 to n*$2000+$1FFF ($0000-$0FFF)
 PAGE_VRAM       = $8000         ; + n: VRAM bytes n*$2000 to n*$2000+$1FFF (n = 0-15)
 PAGE_SAVE       = $8100         ; + n: Save RAM bytes n*$2000 to n*$2000+$1FFF (n = 0-3)
-PAGE_VDP_TABLES = $8200         ; palette at offset $400 (4 bytes per entry: R, G, B, -)
+PAGE_VDP_TABLES = $8200         ; sprites 0-127 at offset $000, palette at $400 (4 bytes per entry: R, G, B, -)
+PAGE_SPRITES    = $8201         ; all 512 sprites, at offset 8 * n
+PAGE_DISK       = $8300         ; + n: data disk buffer bytes n*$2000 to n*$2000+$1FFF (n = 0-1)
 
 ; ---------------------------------------------------------------------------
 ; System
@@ -38,10 +40,14 @@ IRQ_KEYBOARD    = %00000010     ; set while the keyboard FIFO has data
 IRQ_RASTER      = %00000100     ; write 1 to IRQ_STATUS to clear
 IRQ_PCM         = %00001000     ; set while PCM_END is non-zero
 IRQ_FM          = %00010000     ; set while a YM2151 timer flag is set (enabled in its register $14)
-IRQ_DMA         = %00100000     ; write 1 to IRQ_STATUS to clear
+IRQ_DMA         = %00100000     ; DMA channel 0 done; write 1 to IRQ_STATUS to clear
+IRQ_DMA0        = IRQ_DMA
+IRQ_DMA1        = %01000000     ; DMA channel 1 done; write 1 to IRQ_STATUS to clear
+IRQ_DISK        = %10000000     ; a data disk command ended; write 1 to IRQ_STATUS to clear
 
 ; ---------------------------------------------------------------------------
-; DMA: addresses are a 13-bit offset and a page, as in the MMU
+; DMA: addresses are a 13-bit offset and a page, as in the MMU. Channel 0's
+; registers; channel 1 has the same ones at DMA1_ (the same + $80).
 ; ---------------------------------------------------------------------------
 DMA_SRC         = $FE20         ; 2 bytes, source offset ($0000-$1FFF)
 DMA_SRC_PAGE    = $FE22         ; 2 bytes, source page
@@ -53,6 +59,18 @@ DMA_LEN         = $FE2C         ; 3 bytes, low first: bytes to move
 DMA_FILL        = $FE2F         ; the byte written in fill mode
 DMA_CTRL        = $FE30         ; bit 0: fill, bit 1: start at the next vertical blank
 DMA_START       = $FE31         ; write 1: start, 0: stop; read: bit 7 busy, bit 6 waiting for vblank
+
+DMA1            = $80           ; add to a channel 0 register for channel 1's
+DMA1_SRC        = DMA_SRC + DMA1
+DMA1_SRC_PAGE   = DMA_SRC_PAGE + DMA1
+DMA1_DST        = DMA_DST + DMA1
+DMA1_DST_PAGE   = DMA_DST_PAGE + DMA1
+DMA1_SRC_STEP   = DMA_SRC_STEP + DMA1
+DMA1_DST_STEP   = DMA_DST_STEP + DMA1
+DMA1_LEN        = DMA_LEN + DMA1
+DMA1_FILL       = DMA_FILL + DMA1
+DMA1_CTRL       = DMA_CTRL + DMA1
+DMA1_START      = DMA_START + DMA1
 
 DMA_FILL_MODE   = %00000001     ; DMA_CTRL
 DMA_ON_VBLANK   = %00000010
@@ -67,6 +85,8 @@ VID_BACKDROP    = $FE41
 VID_LINE        = $FE45         ; 2 bytes, current line
 VID_STATUS      = $FE47         ; bits: 0 vblank, 1 sprite overflow, 2 sprite collision, 3 640x480
 VID_IRQ_LINE    = $FE48         ; 2 bytes, line of the raster interrupt
+SPR_BASE        = $FE4A         ; 2 bytes: the first sprite table entry scanned (0-511)
+SPR_COUNT       = $FE4C         ; 2 bytes: entries scanned (128 at reset, up to 512)
 
 VID_L0          = %00000001     ; VID_CTRL
 VID_L1          = %00000010
@@ -100,7 +120,8 @@ LAYER_MAPH64    = %01000000
 LAYER_MAPH128   = %10000000
 LAYER_LSCROLL   = %00010000     ; Ln_OPT
 
-; Sprite table: page PAGE_VDP_TABLES, offset 8 * n for sprite n (0-127)
+; Sprite table: page PAGE_SPRITES, offset 8 * n for sprite n (0-511); sprites
+; 0-127 also at page PAGE_VDP_TABLES, offset 8 * n
 SPR_X           = 0             ; 2 bytes, 10 bits
 SPR_Y           = 2             ; 2 bytes, 10 bits
 SPR_GFX         = 4             ; 2 bytes, VRAM address / 32 (12 bits)
@@ -190,6 +211,24 @@ JOY_L           = %00000001     ; JOYn_H
 JOY_R           = %00000010
 JOY_SELECT      = %00000100
 JOY_START       = %00001000
+
+; ---------------------------------------------------------------------------
+; Data disk: the file mounted with Mount Data, in 512-byte blocks, through a
+; 16 KB buffer at pages PAGE_DISK and PAGE_DISK+1 (32 blocks)
+; ---------------------------------------------------------------------------
+DISK_LBA        = $FEE0         ; 4 bytes, low first: block number in the file
+DISK_BUF        = $FEE4         ; buffer block (0-31)
+DISK_COUNT      = $FEE5         ; blocks to transfer (0-255; the buffer block wraps)
+DISK_CMD        = $FEE6         ; write DISK_READ or DISK_WRITE; read: bit 7 busy, bit 6 error
+DISK_STATUS     = $FEE7         ; bit 0 mounted, bit 1 read-only
+DISK_SIZE       = $FEE8         ; 4 bytes, low first: the file's size in blocks
+
+DISK_READ       = 1             ; DISK_CMD
+DISK_WRITE      = 2
+DISK_BUSY       = %10000000
+DISK_ERROR      = %01000000
+DISK_MOUNTED    = %00000001     ; DISK_STATUS
+DISK_READONLY   = %00000010
 
 ; ---------------------------------------------------------------------------
 ; CPU vectors (RAM in slot 7; a program writes its own)

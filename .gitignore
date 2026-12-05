@@ -41,6 +41,7 @@ c5_pin_model_dump.txt
 sim/build/
 sim/test_prog.mem
 sim/test_p4.mem
+sim/test_p5.mem
 sim/frame.ppm
 sim/hello.ppm
 *.R88

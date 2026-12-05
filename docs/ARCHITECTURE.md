@@ -68,11 +68,12 @@ ROCKET88 runs one microcode step per clock, and a typical instruction takes 2 cy
 |--------|------|-----------|-------|
 | Main RAM | 32 MB | SDRAM | The program image is loaded at physical address 0. Everything after it is free RAM. 32 MB is the standard MiSTer module and also the cap: larger modules work, but only their first 32 MB is used. |
 | VRAM | 128 KB *(TBD)* | BRAM | Tiles, maps, bitmaps and sprite graphics. It is dual-ported, so the VDP never waits. |
-| Sprite attribute table | 1 KB | BRAM | 128 sprites × 8 bytes |
+| Sprite attribute table | 4 KB | BRAM | 512 sprites × 8 bytes |
 | Palette | 1 KB | BRAM | 256 colors × RGB888, at a 4-byte stride |
 | Save RAM | 32 KB | BRAM | Backed by a `.sav` file on the SD card through the MiSTer save mechanism |
+| Data disk buffer | 16 KB | BRAM | 32 blocks of 512 bytes, moved to and from a data file on the SD card (section 9) |
 
-The DE10-Nano DDR3, reached through the `sys` DDRAM port, could add hundreds of MB more. It is left for a later phase, as a DMA-only bulk store, because its latency is too high for direct CPU access.
+Data too big for SDRAM is streamed from a data file on the SD card (section 9) rather than kept in the DE10-Nano's DDR3, so the DDR3 is not used.
 
 ### 4.2 CPU Address Space (64 KB)
 
@@ -98,7 +99,9 @@ Page number encoding:
 | $0000-$0FFF | SDRAM, 8 KB pages (32 MB) |
 | $8000-$800F | VRAM (16 × 8 KB) |
 | $8100-$8103 | Save RAM (4 × 8 KB) |
-| $8200 | Sprite attribute table (1 KB) + palette (1 KB), mirrored to fill the 8 KB |
+| $8200 | Sprites 0-127 (1 KB) + palette (1 KB), mirrored to fill the 8 KB |
+| $8201 | The whole sprite attribute table (4 KB), mirrored to fill the 8 KB |
+| $8300-$8301 | Data disk buffer (2 × 8 KB) |
 | others | Open bus: reads return $FF, writes are ignored |
 
 Mapping VRAM straight into the CPU space lets programs update tiles and maps with ordinary `sta` instructions, with no data port. DMA (section 7) handles bulk transfers.
@@ -146,7 +149,8 @@ Layers are drawn back to front: **backdrop color → Layer 0 → Layer 1 → Lay
 
 ### 5.3 Sprites
 
-- 128 sprites, each 8/16/32/64 pixels wide and high, in 4 or 8 bpp, with H/V flip, a palette offset and a priority (behind L0 / between L0-L1 / between L1-L2 / in front).
+- 512 sprites, each 8/16/32/64 pixels wide and high, in 4 or 8 bpp, with H/V flip, a palette offset and a priority (behind L0 / between L0-L1 / between L1-L2 / in front).
+- **Sprite multiplexer:** for each line the VDP scans SPR_COUNT table entries from entry SPR_BASE (128 from 0 at reset). With all 512 scanned, a program places sprites anywhere with no interrupts; with fewer, a raster interrupt can switch SPR_BASE to another set of sprites for the lines below. The scan takes one clock per entry and runs while the layers are drawn.
 - Up to 64 sprites per scanline. Sprites are drawn in the line time the layers leave: in high-res with three layers, about 50 8×8 sprites or 500 pixels of larger sprites; low-res has more than twice that. Overflow and collision status bits are provided.
 - The VDP draws each line into a line buffer during the line before it (layers, then sprites, at one pixel per clock), and merges the layer and sprite buffers by priority as the line is shown. [docs/IO.md](IO.md) has the register-level details.
 
@@ -178,14 +182,14 @@ A master mixer has a volume for each source group, and saturates the sum. Each P
 
 ## 7. DMA Engine
 
-One DMA channel moves data between physical address spaces (SDRAM ↔ VRAM, sprite table, palette, save RAM). It supports:
+Two identical DMA channels move data between physical address spaces (SDRAM ↔ VRAM, sprite table, palette, Save RAM, the data disk buffer), so one can stream data while the other serves the game. Each supports:
 - copy, with a source and destination increment (for column writes into tile maps);
 - fill, with a constant byte;
 - a start-on-VBlank option.
 
 It runs in the background, so the CPU keeps running. A completion IRQ and a busy flag are provided, and a transfer can be stopped. Addresses are written as page and offset, matching the MMU's page numbering; together they form a 29-bit address, so a transfer runs on across page boundaries. Steps are signed 16-bit.
 
-DMA reaches VRAM, the VDP tables and Save RAM through the same port as the CPU, on any clock the CPU isn't using it, so those transfers never slow the CPU. It takes the SDRAM controller like the PCM fetches do, after them, whenever the CPU isn't starting an access; while it moves SDRAM data, the CPU's SDRAM accesses often wait for one of its accesses to end.
+DMA reaches VRAM, the VDP tables, Save RAM and the disk buffer through the same port as the CPU, on any clock the CPU isn't using it, so those transfers never slow the CPU. It takes the SDRAM controller like the PCM fetches do, after them, whenever the CPU isn't starting an access; while it moves SDRAM data, the CPU's SDRAM accesses often wait for one of its accesses to end. When both channels want the same memory they take turns, one access each.
 
 ---
 
@@ -209,6 +213,7 @@ Saving works like a cartridge's battery-backed RAM, written through to the SD ca
 - Every save reaches the SD card without the user doing anything: once Save RAM has been written and then left alone for half a second, the core writes all 32 KB back to the file (64 blocks of 512 bytes). The half second lets a program's whole save routine finish first, so one save is one write-back. Writes during a write-back start another one. The disk LED shows the write.
 - A restart keeps Save RAM. Loading another program drops a write-back that hasn't happened yet, since MiSTer then mounts the new program's file.
 
+**Data disk:** for data larger than SDRAM, or a save format of its own, a program reads and writes a data file in 512-byte blocks. The user chooses the file with the OSD's **Mount Data** (the `SC1` entry: SD image 1), and MiSTer remembers it and mounts it again whenever the core starts. Blocks move through a 16 KB buffer (pages $8300-$8301) that the CPU and DMA reach like other memory, and a command can stream through it, the buffer block wrapping around. MiSTer gives a core block access to a mounted file only, not files by name or folders, so a game's data is one file, which must already exist at its full size.
 ---
 
 ## 10. I/O Page Map ($FE00-$FEFF)
@@ -219,13 +224,15 @@ These are the registers; their bit-level layout will be documented in `docs/IO.m
 |-------|-------|
 | $FE00-$FE0F | MMU: 8 × 16-bit slot page registers |
 | $FE10-$FE1F | System: core ID/version, IRQ status/enable, NMI timer, frame counter, random-number source |
-| $FE20-$FE3F | DMA |
+| $FE20-$FE3F | DMA channel 0 |
 | $FE40-$FE7F | VDP: mode, layer configs, scrolls, raster line, status |
-| $FE80-$FEBF | APU: PSG and PCM use indexed register access (voice select + data); FM uses the jt51 address/data pair |
+| $FE80-$FE9F | APU: PSG and PCM use indexed register access (voice select + data); FM uses the jt51 address/data pair |
+| $FEA0-$FEBF | DMA channel 1 |
 | $FEC0-$FEDF | Input: controllers, analog, keyboard FIFO, mouse |
-| $FEE0-$FEFF | Reserved / debug (for example, a write port that shows a byte in the OSD status) |
+| $FEE0-$FEEF | Data disk |
+| $FEF0-$FEFF | Reserved / debug (for example, a write port that shows a byte in the OSD status) |
 
-**Interrupts:** IRQ is the OR of the enabled sources (frame, raster, DMA done, PCM end, keyboard, timer). NMI comes only from an optional programmable timer: a program sets an interval and starts it, and the timer then raises NMI each time the interval elapses. The timer is stopped after reset, so a program that never starts it never sees an NMI.
+**Interrupts:** IRQ is the OR of the enabled sources (frame, raster, each DMA channel done, data disk command done, PCM end, FM timer, keyboard). NMI comes only from an optional programmable timer: a program sets an interval and starts it, and the timer then raises NMI each time the interval elapses. The timer is stopped after reset, so a program that never starts it never sees an NMI.
 
 ---
 
@@ -245,8 +252,9 @@ misterocket/
 │   ├── mr_input.sv         Controllers, keyboard and mouse
 │   ├── mr_apu.sv           Audio: PSG, PCM, mixer, and the jt51 interface
 │   ├── jt51/               YM2151 (git submodule of jotego/jt51)
-│   ├── mr_dma.sv           DMA
+│   ├── mr_dma.sv           DMA (one channel; the core has two)
 │   ├── mr_save.sv          Save RAM and its save file
+│   ├── mr_disk.sv          The data disk and its buffer
 │   └── mr_tdpram.sv        Dual-port RAM
 ├── sim/                    Icarus testbenches, shared harness and an SDRAM model
 ├── sdk/                    r88asm definitions (misterocket.inc) and the 8x8 font
@@ -264,8 +272,8 @@ misterocket/
 2. **VDP:** tile layers, scrolling, sprites, palette, the raster IRQ, high-res mode.
 3. **APU:** PSG, then PCM streaming, then jt51 FM, then the mixer.
 4. **DMA and Save RAM,** plus the NMI timer and the mouse.
-5. **SDK:** a register include file for `r88asm`, example games, and ideally a software emulator for fast iteration.
-6. **Stretch goals:** DDR3 bulk storage, a second DMA channel, and a sprite multiplexer.
+5. **More hardware:** a second DMA channel, the sprite multiplexer (512 sprites), and the data disk for streaming large files.
+6. **SDK:** a register include file for `r88asm`, example games, and ideally a software emulator for fast iteration.
 
 ---
 
@@ -282,7 +290,10 @@ misterocket/
 | SDRAM | 32 MB, the standard module, and capped there: larger modules work, but only their first 32 MB is used |
 | NMI | Driven only by an optional programmable interval timer, which is stopped after reset |
 | Saving | A `.sav` per program, loaded with it, and written back automatically half a second after each burst of writes to Save RAM; no OSD options |
-| Save RAM | 32 KB, to leave block RAM for later phases |
+| Save RAM | 32 KB, to leave block RAM for other uses |
+| Bulk data | Streamed from a data file on the SD card (the data disk), not kept in DDR3 |
+| Data disk | One file per session, chosen in the OSD and remembered by MiSTer; block access only, since MiSTer gives cores no file names or folders |
+| Sprites | 512 in the table; SPR_BASE and SPR_COUNT choose which are scanned for each line, 0 and 128 at reset so phase 2 programs see no change |
 
 ## 14. Open Questions
 

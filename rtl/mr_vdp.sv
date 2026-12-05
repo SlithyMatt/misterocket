@@ -1,4 +1,4 @@
-// MiSTeRocket - Video Display Processor (phase 2)
+// MiSTeRocket - Video Display Processor
 //
 // Two modes, both 60 Hz:
 //   low-res   320x240, 400x262 total, 15.7 kHz (240p), one pixel per 16 clocks
@@ -7,7 +7,7 @@
 // effect at the next frame.
 //
 // The picture is the backdrop color, three layers drawn back to front (layer
-// 0 at the back) and up to 128 sprites, each placed behind, between or in
+// 0 at the back) and up to 512 sprites, each placed behind, between or in
 // front of the layers by its priority. Each layer is a tile map (8x8 or 16x16
 // tiles, 1/2/4/8 bpp, maps of 32-128 tiles each way, X/Y scroll, an optional
 // per-line X scroll table) or a bitmap as wide as the screen (1/2/4/8 bpp).
@@ -26,20 +26,27 @@
 // Registers are taken when a line's rendering starts, one line before it is
 // shown; bitmap addresses are taken at the start of each frame.
 //
-// Sprites: an evaluation pass lists the first 64 sprites on the line (in
-// number order) while the layers are drawn; the sprite pass then fetches and
+// Sprites: an evaluation pass scans SPR_COUNT entries of the sprite table,
+// from entry SPR_BASE on (wrapping at 512), one per clock while the layers are
+// drawn, and lists the first 64 on the line; the sprite pass then fetches and
 // draws each one. If the line has more than 64 sprites, or the line time runs
 // out, the rest are dropped and the overflow flag is set for that frame.
+// SPR_BASE and SPR_COUNT are taken when a line starts, like the other
+// registers, so a raster interrupt can switch to another set of sprites for
+// the lines below (a sprite multiplexer); the defaults, 0 and 128, scan the
+// table that page $8200 shows.
 //
 // Memories (all on-chip):
 //   VRAM      128 KB in four byte-wide banks: the CPU reads and writes bytes,
 //             the renderer reads 32-bit words
-//   Sprites   128 x 8 bytes, CPU page $8200 offset $000-$3FF
+//   Sprites   512 x 8 bytes: entries 0-127 at CPU page $8200 offset
+//             $000-$3FF, and all 512 at page $8201 offset $000-$FFF
 //   Palette   256 x RGB888, CPU page $8200 offset $400-$7FF, 4 bytes per entry
 //             (R, G, B, unused); the unused byte reads 0
 //   Line buffers, two lines each (one drawn, one displayed)
 //
-// CPU memory port: pulse mem_req with mem_pal (0 = VRAM, 1 = page $8200),
+// CPU memory port: pulse mem_req with mem_pal (0 = VRAM, 1 = pages $8200-$8201,
+// with mem_addr[13] selecting $8201),
 // mem_addr and mem_we. Read data is on mem_rdata two clocks later and stays
 // there until the next request.
 //
@@ -134,6 +141,8 @@ reg [11:0] l_hs    [0:2];
 reg [11:0] l_vs    [0:2];
 reg [16:0] l_ls    [0:2];				// line scroll table
 reg        st_ovf = 1'b0, st_col = 1'b0;	// sprite overflow / collision in the last frame
+reg  [8:0] spr_base = 9'd0;				// first sprite table entry scanned
+reg  [9:0] spr_count = 10'd128;			// entries scanned (above 512 acts as 512)
 
 initial begin
 	for (k = 0; k < 3; k = k + 1) begin
@@ -154,6 +163,8 @@ always @(posedge clk) begin
 		ctrl <= 8'h01;
 		backdrop <= 8'd0;
 		irq_line <= 10'd0;
+		spr_base <= 9'd0;
+		spr_count <= 10'd128;
 		for (k = 0; k < 3; k = k + 1) begin
 			l_ctrl[k] <= (k == 0) ? 8'h07 : 8'h00;
 			l_opt[k] <= 8'd0;
@@ -171,6 +182,10 @@ always @(posedge clk) begin
 				4'h1: backdrop <= reg_wdata;
 				4'h8: irq_line[7:0] <= reg_wdata;
 				4'h9: irq_line[9:8] <= reg_wdata[1:0];
+				4'hA: spr_base[7:0] <= reg_wdata;
+				4'hB: spr_base[8] <= reg_wdata[0];
+				4'hC: spr_count[7:0] <= reg_wdata;
+				4'hD: spr_count[9:8] <= reg_wdata[1:0];
 				default: ;
 			endcase
 		end
@@ -208,6 +223,10 @@ always @(*) begin
 			4'h7: reg_rdata = {4'd0, hires, st_col, st_ovf, in_vblank};
 			4'h8: reg_rdata = irq_line[7:0];
 			4'h9: reg_rdata = {6'd0, irq_line[9:8]};
+			4'hA: reg_rdata = spr_base[7:0];
+			4'hB: reg_rdata = {7'd0, spr_base[8]};
+			4'hC: reg_rdata = spr_count[7:0];
+			4'hD: reg_rdata = {6'd0, spr_count[9:8]};
 			default: ;
 		endcase
 	end
@@ -281,8 +300,9 @@ generate
 endgenerate
 
 // ---------------------------------------------------------------------------
-// Sprite table: 128 x 8 bytes in eight byte lanes; port A for the CPU (and
-// init), port B for the renderer
+// Sprite table: 512 x 8 bytes in eight byte lanes; port A for the CPU (and
+// init), port B for the renderer. Page $8200 offset $000-$3FF is entries
+// 0-127; page $8201 (mem_addr[13]) is all 512, mirrored at $1000.
 // ---------------------------------------------------------------------------
 //   +0     X, bits 7-0          +1  bits 1-0: X bits 9-8 (X wraps at 1024)
 //   +2     Y, bits 7-0          +3  bits 1-0: Y bits 9-8 (Y wraps at 1024)
@@ -291,16 +311,16 @@ endgenerate
 //   +6     bits 1-0 width, 3-2 height (8/16/32/64), 4: 8 bpp (else 4 bpp),
 //          5 H flip, 6 V flip
 //   +7     bits 3-0 palette offset (4 bpp), 5-4 priority, 7 on
-wire        cpu_sat  = mem_req && mem_pal && !init_busy && !mem_addr[10];
-wire        sat_init = init_busy && (init_cnt[14:7] == 8'd0);
-wire  [6:0] saa      = init_busy ? init_cnt[6:0] : mem_addr[9:3];
+wire        cpu_sat  = mem_req && mem_pal && !init_busy && (mem_addr[13] || !mem_addr[10]);
+wire        sat_init = init_busy && (init_cnt[14:9] == 6'd0);
+wire  [8:0] saa      = init_busy ? init_cnt[8:0] : mem_addr[13] ? mem_addr[11:3] : {2'd0, mem_addr[9:3]};
 wire  [7:0] sa_qa [0:7];
-reg   [6:0] sa_addr = 7'd0;			// renderer entry
+reg   [8:0] sa_addr = 9'd0;			// renderer entry
 wire [63:0] sa_q;						// its data, two clocks later
 
 generate
 	for (gi = 0; gi < 8; gi = gi + 1) begin : sat_lane
-		reg [7:0] ram [0:127];
+		reg [7:0] ram [0:511];
 		reg [7:0] qa = 8'd0, qb = 8'd0;
 		wire      we = sat_init || (cpu_sat && mem_we && (mem_addr[2:0] == gi));
 		always @(posedge clk) begin
@@ -320,7 +340,7 @@ reg [7:0] pal_r [0:255];
 reg [7:0] pal_g [0:255];
 reg [7:0] pal_b [0:255];
 
-wire       cpu_pal = mem_req && mem_pal && !init_busy && mem_addr[10];
+wire       cpu_pal = mem_req && mem_pal && !init_busy && !mem_addr[13] && mem_addr[10];
 wire       pa_init = init_busy && (init_cnt[14:8] == 7'd0);
 wire [7:0] pa_idx  = init_busy ? init_idx : mem_addr[9:2];
 wire       pa_we_r = pa_init || (cpu_pal && mem_we && mem_addr[1:0] == 2'd0);
@@ -354,7 +374,7 @@ always @(posedge clk) begin
 	if (mem_req) begin
 		rd_pal <= mem_pal;
 		rd_lane <= mem_addr[2:0];
-		rd_palrange <= mem_addr[10];
+		rd_palrange <= mem_addr[10] && !mem_addr[13];
 	end
 end
 always @(*) begin
@@ -497,11 +517,13 @@ reg  [1:0] w_lvl = 2'd0;
 
 // Sprite evaluation: lists the sprites on the line
 reg        ev_run = 1'b0, ev_done = 1'b0;
-reg  [7:0] ev_i = 8'd0;
+reg  [9:0] ev_i = 10'd0;				// entries scanned
+reg  [9:0] ev_len = 10'd0;				// entries to scan
+reg  [8:0] ev_base = 9'd0;
 reg        ev_v1 = 1'b0, ev_v2 = 1'b0;
-reg  [6:0] ev_n1 = 7'd0, ev_n2 = 7'd0;
+reg  [8:0] ev_n1 = 9'd0, ev_n2 = 9'd0;
 reg  [6:0] ev_cnt = 7'd0;
-reg  [6:0] sl_num [0:63];
+reg  [8:0] sl_num [0:63];
 reg  [5:0] sl_dy  [0:63];
 wire [9:0] ev_y   = {sa_q[25:24], sa_q[23:16]};
 wire [9:0] ev_dy  = r_line - ev_y;
@@ -562,11 +584,11 @@ always @(posedge clk) begin
 	ev_v2 <= ev_v1;
 	ev_n2 <= ev_n1;
 	if (ev_run) begin
-		if (!ev_i[7]) begin
-			sa_addr <= ev_i[6:0];
+		if (ev_i != ev_len) begin
+			sa_addr <= ev_base + ev_i[8:0];
 			ev_v1 <= 1'b1;
-			ev_n1 <= ev_i[6:0];
-			ev_i <= ev_i + 8'd1;
+			ev_n1 <= ev_base + ev_i[8:0];
+			ev_i <= ev_i + 10'd1;
 		end
 		else if (!ev_v1 && !ev_v2) begin
 			ev_run <= 1'b0;
@@ -826,7 +848,9 @@ always @(posedge clk) begin
 		ec_v <= 1'b0;
 		ev_run <= ctrl[3];
 		ev_done <= 1'b0;
-		ev_i <= 8'd0;
+		ev_i <= 10'd0;
+		ev_len <= (spr_count > 10'd512) ? 10'd512 : spr_count;
+		ev_base <= spr_base;
 		ev_cnt <= 7'd0;
 		if (r_start_line == 10'd0)
 			for (k = 0; k < 3; k = k + 1) fbase[k] <= l_map[k];

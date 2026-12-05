@@ -1,7 +1,7 @@
 // MiSTeRocket - core
 //
 // ROCKET88 CPU, bus and MMU, system registers, interrupts, the NMI timer,
-// program loader, and the VDP, input, audio, DMA and Save RAM blocks. Everything runs on one 100 MHz
+// program loader, and the VDP, input, audio, DMA, Save RAM and data disk blocks. Everything runs on one 100 MHz
 // clock; this module has no MiSTer framework dependencies so it can be
 // simulated alone.
 //
@@ -85,11 +85,20 @@ module mr_core (
 	output            sd_rd,
 	output            sd_wr,
 	input             sd_ack,
-	input       [8:0] sd_buff_addr,
+	input       [8:0] sd_buff_addr,		// (shared with the data disk)
 	input       [7:0] sd_buff_dout,
 	output      [7:0] sd_buff_din,
 	input             sd_buff_wr,
 	output            saving,				// Save RAM is being written to the SD card
+
+	// Data disk (hps_io SD image 1); img_readonly and img_size are shared
+	input             disk_mounted,
+	output     [31:0] disk_lba,
+	output            disk_rd,
+	output            disk_wr,
+	input             disk_ack,
+	output      [7:0] disk_buff_din,
+	output            disk_active,			// a data disk transfer is running
 
 	output reg        loaded = 1'b0,		// a program is in memory
 	output            running,			// the CPU is running it
@@ -196,17 +205,18 @@ wire [15:0] rq_page = page[rq_a[15:13]];
 wire        rq_io   = (rq_a[15:8] == 8'hFE);
 wire        rq_sd   = !rq_io && (rq_page[15:12] == 4'h0);
 wire        rq_vram = !rq_io && (rq_page[15:4] == 12'h800);
-wire        rq_palp = !rq_io && (rq_page == 16'h8200);
+wire        rq_palp = !rq_io && (rq_page[15:1] == 15'h4100);	// pages $8200-$8201
 wire        rq_save = !rq_io && (rq_page[15:2] == 14'h2040);	// pages $8100-$8103
+wire        rq_disk = !rq_io && (rq_page[15:1] == 15'h4180);	// pages $8300-$8301
 wire        rq_bootv = boot_vec && rq_rd && (rq_a[15:1] == 15'h7FFF);
 wire [24:0] rq_sd_addr = {rq_page[11:0], rq_a[12:0]};
-wire [16:0] rq_vdp_addr = rq_palp ? {4'd0, rq_a[12:0]} : rq_save ? {2'd0, rq_page[1:0], rq_a[12:0]} : {rq_page[3:0], rq_a[12:0]};
+wire [16:0] rq_vdp_addr = (rq_palp || rq_disk) ? {3'd0, rq_page[0], rq_a[12:0]} : rq_save ? {2'd0, rq_page[1:0], rq_a[12:0]} : {rq_page[3:0], rq_a[12:0]};
 
 // Interrupt and system state (registers described below)
-reg  [5:0] irq_enable = 6'b000000;
-reg        irq_frame = 1'b0, irq_raster = 1'b0, irq_dma = 1'b0;
+reg  [7:0] irq_enable = 8'h00;
+reg        irq_frame = 1'b0, irq_raster = 1'b0, irq_dma0 = 1'b0, irq_dma1 = 1'b0, irq_disk = 1'b0;
 wire       kbd_ready, pcm_irq, fm_irq;
-wire [5:0] irq_status = {irq_dma, fm_irq, pcm_irq, irq_raster, kbd_ready, irq_frame};
+wire [7:0] irq_status = {irq_disk, irq_dma1, irq_dma0, fm_irq, pcm_irq, irq_raster, kbd_ready, irq_frame};
 reg        nmi_pend = 1'b0;				// the NMI timer has fired
 reg [15:0] frame_cnt = 16'd0;
 reg  [7:0] frame_hi = 8'd0;
@@ -281,16 +291,30 @@ always @(posedge clk) begin
 	else if (sd_done) pcm_active <= 1'b0;
 end
 
-// DMA takes the controller the same way, after PCM. While it runs, the CPU's
-// SDRAM accesses often wait for one of its accesses to end.
-wire        dma_sd_req, dma_sd_we;
-wire [24:0] dma_sd_addr;
-wire  [7:0] dma_sd_wdata;
+// DMA takes the controller the same way, after PCM, one access at a time;
+// the two channels take turns. While DMA runs, the CPU's SDRAM accesses often
+// wait for one of its accesses to end.
+wire        d0_sd_req, d0_sd_we, d1_sd_req, d1_sd_we;
+wire [24:0] d0_sd_addr, d1_sd_addr;
+wire  [7:0] d0_sd_wdata, d1_sd_wdata;
 reg         dma_active = 1'b0;
-wire        dma_go = dma_sd_req && !dma_active && !pcm_req && cpu_run && sd_ready && !sd_busy && (cnt != 4'd1) && !sd_queued;
-wire        dma_sd_done = dma_active && sd_done;
+reg         dma_owner = 1'b0;			// the channel whose access is in flight
+reg         sd_rr = 1'b0;				// channel 1 went last
+wire        dsd_1 = d1_sd_req && (!d0_sd_req || !sd_rr);	// channel 1's turn
+wire        dma_go = (d0_sd_req || d1_sd_req) && !dma_active && !pcm_req && cpu_run && sd_ready && !sd_busy && (cnt != 4'd1) && !sd_queued;
+wire        d0_go = dma_go && !dsd_1;
+wire        d1_go = dma_go && dsd_1;
+wire        d0_sd_done = dma_active && !dma_owner && sd_done;
+wire        d1_sd_done = dma_active && dma_owner && sd_done;
+wire        dma_sd_we    = dsd_1 ? d1_sd_we : d0_sd_we;
+wire [24:0] dma_sd_addr  = dsd_1 ? d1_sd_addr : d0_sd_addr;
+wire  [7:0] dma_sd_wdata = dsd_1 ? d1_sd_wdata : d0_sd_wdata;
 always @(posedge clk) begin
-	if (dma_go) dma_active <= 1'b1;
+	if (dma_go) begin
+		dma_active <= 1'b1;
+		dma_owner <= dsd_1;
+		sd_rr <= dsd_1;
+	end
 	else if (sd_done) dma_active <= 1'b0;
 end
 
@@ -332,14 +356,16 @@ end
 // (A write started directly is posted: its step does not wait for it.)
 wire sd_step_done = sd_done && rq_acc_wait && sd_wait;
 
-// Local memory requests: VRAM, the sprite table and palette, and Save RAM.
+// Local memory requests: VRAM, the sprite table and palette, Save RAM and the
+// disk buffer.
 // The request is decoded at dispatch and registered, so the memory sees it
 // one clock later (cnt 3): the page lookup and region decode then don't share
 // a clock with the RAMs' write-enable decode. Read data is back two clocks
-// after that. DMA uses the same port on any clock the CPU doesn't.
-wire        vdp_req = act && (rq_vram || rq_palp || rq_save);
-wire  [7:0] vdp_mem_rdata, save_rdata;
-reg         vq_req = 1'b0, vq_pal = 1'b0, vq_save = 1'b0, vq_we = 1'b0;
+// after that. DMA uses the same port on any clock the CPU doesn't, the two
+// channels taking turns.
+wire        vdp_req = act && (rq_vram || rq_palp || rq_save || rq_disk);
+wire  [7:0] vdp_mem_rdata, save_rdata, disk_rdata;
+reg         vq_req = 1'b0, vq_pal = 1'b0, vq_save = 1'b0, vq_disk = 1'b0, vq_we = 1'b0;
 reg  [16:0] vq_addr = 17'd0;
 reg   [7:0] vq_wd = 8'h00;
 
@@ -347,25 +373,47 @@ always @(posedge clk) begin
 	vq_req  <= vdp_req;
 	vq_pal  <= rq_palp;
 	vq_save <= rq_save;
+	vq_disk <= rq_disk;
 	vq_addr <= rq_vdp_addr;
 	vq_we   <= rq_wr;
 	vq_wd   <= rq_wd;
 end
 
-wire        dma_l_req, dma_l_we;
-wire  [1:0] dma_l_tgt;					// 0 VRAM, 1 sprite table and palette, 2 Save RAM
-wire [16:0] dma_l_addr;
-wire  [7:0] dma_l_wdata;
-wire        dma_l_grant = dma_l_req && !vq_req;
-reg         dma_l_save = 1'b0;			// the last DMA request was for Save RAM
-always @(posedge clk) if (dma_l_grant) dma_l_save <= (dma_l_tgt == 2'd2);
+// Targets: 0 VRAM, 1 sprite table and palette, 2 Save RAM, 3 disk buffer
+wire        d0_l_req, d0_l_we, d1_l_req, d1_l_we;
+wire  [1:0] d0_l_tgt, d1_l_tgt;
+wire [16:0] d0_l_addr, d1_l_addr;
+wire  [7:0] d0_l_wdata, d1_l_wdata;
+reg         l_rr = 1'b0;				// channel 1 went last
+wire        dl_1 = d1_l_req && (!d0_l_req || !l_rr);	// channel 1's turn
+wire        dl_grant = (d0_l_req || d1_l_req) && !vq_req;
+wire        d0_l_grant = dl_grant && !dl_1;
+wire        d1_l_grant = dl_grant && dl_1;
+wire  [1:0] dl_tgt   = dl_1 ? d1_l_tgt : d0_l_tgt;
+wire [16:0] dl_addr  = dl_1 ? d1_l_addr : d0_l_addr;
+wire        dl_we    = dl_1 ? d1_l_we : d0_l_we;
+wire  [7:0] dl_wdata = dl_1 ? d1_l_wdata : d0_l_wdata;
 
-wire        lm_req  = vq_req ? !vq_save : (dma_l_grant && dma_l_tgt != 2'd2);	// to the VDP
-wire        lm_pal  = vq_req ? vq_pal : (dma_l_tgt == 2'd1);
-wire [16:0] lm_addr = vq_req ? vq_addr : dma_l_addr;
-wire        lm_we   = vq_req ? vq_we : dma_l_we;
-wire  [7:0] lm_wd   = vq_req ? vq_wd : dma_l_wdata;
-wire        save_we = vq_req ? (vq_save && vq_we) : (dma_l_grant && dma_l_tgt == 2'd2 && dma_l_we);
+// Read data comes back two clocks after a grant; the target of each grant is
+// carried along with it, so data for back-to-back grants (one from each
+// channel) comes from the right memory
+reg   [1:0] dl_sel1 = 2'd0, dl_sel2 = 2'd0;
+always @(posedge clk) begin
+	if (dl_grant) begin
+		dl_sel1 <= dl_tgt;
+		l_rr <= dl_1;
+	end
+	dl_sel2 <= dl_sel1;
+end
+wire  [7:0] dma_l_rdata = (dl_sel2 == 2'd2) ? save_rdata : (dl_sel2 == 2'd3) ? disk_rdata : vdp_mem_rdata;
+
+wire        lm_req  = vq_req ? (!vq_save && !vq_disk) : (dl_grant && !dl_tgt[1]);	// to the VDP
+wire        lm_pal  = vq_req ? vq_pal : (dl_tgt == 2'd1);
+wire [16:0] lm_addr = vq_req ? vq_addr : dl_addr;
+wire        lm_we   = vq_req ? vq_we : dl_we;
+wire  [7:0] lm_wd   = vq_req ? vq_wd : dl_wdata;
+wire        save_we = vq_req ? (vq_save && vq_we) : (dl_grant && dl_tgt == 2'd2 && dl_we);
+wire        disk_we = vq_req ? (vq_disk && vq_we) : (dl_grant && dl_tgt == 2'd3 && dl_we);
 
 always @(posedge clk) begin
 	cpu_en <= 1'b0;
@@ -408,7 +456,7 @@ always @(posedge clk) begin
 			else if (rq_rd) sd_wait <= 1'b1;
 			else data_ok <= 1'b1;			// posted write
 		end
-		else if (rq_vram || rq_palp || rq_save) vdp_wait <= 1'b1;
+		else if (rq_vram || rq_palp || rq_save || rq_disk) vdp_wait <= 1'b1;
 		else begin
 			if (rq_rd) rdata <= 8'hFF;			// open bus
 			data_ok <= 1'b1;
@@ -418,7 +466,7 @@ always @(posedge clk) begin
 	if (sd_queued_go) sd_queued <= 1'b0;
 	if (sd_step_done) sd_wait <= 1'b0;
 
-	if (vdp_wait && cnt == 4'd5 && rq_rd) rdata <= rq_save ? save_rdata : vdp_mem_rdata;
+	if (vdp_wait && cnt == 4'd5 && rq_rd) rdata <= rq_save ? save_rdata : rq_disk ? disk_rdata : vdp_mem_rdata;
 	if (vdp_wait && cnt == 4'd6) begin
 		vdp_wait <= 1'b0;
 		data_ok <= 1'b1;
@@ -475,20 +523,21 @@ end
 //   $FE13 FRAME_H     frame counter high byte, as latched
 //   $FE14 RANDOM      free-running pseudo-random byte
 //   $FE15-$FE17       LOAD_SIZE, size of the loaded file in bytes (24 bits)
-//   $FE18 IRQ_STATUS  bit 0 frame, bit 2 raster line, bit 5 DMA done (write 1
-//                     to clear); bit 1 keyboard data, bit 3 PCM end, bit 4 FM
-//                     timer (cleared at their sources)
+//   $FE18 IRQ_STATUS  bit 0 frame, bit 2 raster line, bit 5 DMA 0 done, bit 6
+//                     DMA 1 done, bit 7 disk command done (write 1 to clear);
+//                     bit 1 keyboard data, bit 3 PCM end, bit 4 FM timer
+//                     (cleared at their sources)
 //   $FE19 IRQ_ENABLE  the same bits; IRQ is requested while (STATUS & ENABLE) != 0
 //   $FE1A NMI_CTRL    bit 0: run the NMI timer (writing 1 when stopped starts a
 //                     new period)
 //   $FE1B-$FE1D       NMI_PERIOD, in microseconds (24 bits; 0 acts as 1)
 localparam [7:0] SYS_ID  = 8'h52;
-localparam [7:0] SYS_VER = 8'h01;
+localparam [7:0] SYS_VER = 8'h02;	// 2: two DMA channels, 512 sprites, the data disk
 
 reg        nmi_run = 1'b0;
 reg [23:0] nmi_period = 24'd0, nmi_cnt = 24'd0;
 reg  [6:0] nmi_us = 7'd0;				// clocks into the current microsecond
-wire       dma_done;
+wire       dma0_done, dma1_done, disk_done;
 
 
 always @(posedge clk) begin
@@ -496,10 +545,12 @@ always @(posedge clk) begin
 
 	if (sys_reset) begin
 		for (pi = 0; pi < 8; pi = pi + 1) page[pi] <= 16'(pi);
-		irq_enable <= 6'b000000;
+		irq_enable <= 8'h00;
 		irq_frame <= 1'b0;
 		irq_raster <= 1'b0;
-		irq_dma <= 1'b0;
+		irq_dma0 <= 1'b0;
+		irq_dma1 <= 1'b0;
+		irq_disk <= 1'b0;
 		frame_cnt <= 16'd0;
 		frame_hi <= 8'd0;
 		nmi_run <= 1'b0;
@@ -532,7 +583,9 @@ always @(posedge clk) begin
 		if (io_we && rq_a[7:0] == 8'h1C) nmi_period[15:8] <= rq_wd;
 		if (io_we && rq_a[7:0] == 8'h1D) nmi_period[23:16] <= rq_wd;
 
-		if (dma_done) irq_dma <= 1'b1;
+		if (dma0_done) irq_dma0 <= 1'b1;
+		if (dma1_done) irq_dma1 <= 1'b1;
+		if (disk_done) irq_disk <= 1'b1;
 
 		if (vblank_irq) begin
 			irq_frame <= 1'b1;
@@ -545,13 +598,15 @@ always @(posedge clk) begin
 		end
 		if (io_we && rq_a[7:0] == 8'h18 && rq_wd[0]) irq_frame <= 1'b0;
 		if (io_we && rq_a[7:0] == 8'h18 && rq_wd[2]) irq_raster <= 1'b0;
-		if (io_we && rq_a[7:0] == 8'h18 && rq_wd[5]) irq_dma <= 1'b0;
-		if (io_we && rq_a[7:0] == 8'h19) irq_enable <= rq_wd[5:0];
+		if (io_we && rq_a[7:0] == 8'h18 && rq_wd[5]) irq_dma0 <= 1'b0;
+		if (io_we && rq_a[7:0] == 8'h18 && rq_wd[6]) irq_dma1 <= 1'b0;
+		if (io_we && rq_a[7:0] == 8'h18 && rq_wd[7]) irq_disk <= 1'b0;
+		if (io_we && rq_a[7:0] == 8'h19) irq_enable <= rq_wd;
 		if (io_rd && rq_a[7:0] == 8'h12) frame_hi <= frame_cnt[15:8];
 	end
 end
 
-wire [7:0] vdp_reg_rdata, in_reg_rdata, apu_reg_rdata, dma_reg_rdata;
+wire [7:0] vdp_reg_rdata, in_reg_rdata, apu_reg_rdata, dma0_reg_rdata, dma1_reg_rdata, disk_reg_rdata;
 wire [15:0] io_page = page[rq_a[3:1]];
 
 always @(*) begin
@@ -565,22 +620,24 @@ always @(*) begin
 		8'h15: io_rdata = load_size[7:0];
 		8'h16: io_rdata = load_size[15:8];
 		8'h17: io_rdata = load_size[23:16];
-		8'h18: io_rdata = {2'd0, irq_status};
-		8'h19: io_rdata = {2'd0, irq_enable};
+		8'h18: io_rdata = irq_status;
+		8'h19: io_rdata = irq_enable;
 		8'h1A: io_rdata = {7'd0, nmi_run};
 		8'h1B: io_rdata = nmi_period[7:0];
 		8'h1C: io_rdata = nmi_period[15:8];
 		8'h1D: io_rdata = nmi_period[23:16];
-		8'b001?_????: io_rdata = dma_reg_rdata;
+		8'b001?_????: io_rdata = dma0_reg_rdata;
 		8'b01??_????: io_rdata = vdp_reg_rdata;
-		8'b10??_????: io_rdata = apu_reg_rdata;
-		8'b11??_????: io_rdata = in_reg_rdata;
+		8'b100?_????: io_rdata = apu_reg_rdata;
+		8'b101?_????: io_rdata = dma1_reg_rdata;
+		8'b110?_????: io_rdata = in_reg_rdata;
+		8'b1110_????: io_rdata = disk_reg_rdata;
 		default: io_rdata = 8'h00;
 	endcase
 end
 
 // ---------------------------------------------------------------------------
-// VDP ($FE40-$FE7F) and input ($FEC0-$FEFF)
+// VDP ($FE40-$FE7F) and input ($FEC0-$FEDF)
 // ---------------------------------------------------------------------------
 mr_vdp vdp (
 	.clk(clk),
@@ -627,7 +684,7 @@ mr_input input_regs (
 );
 
 // ---------------------------------------------------------------------------
-// APU ($FE80-$FEBF)
+// APU ($FE80-$FE9F)
 // ---------------------------------------------------------------------------
 mr_apu apu (
 	.clk(clk),
@@ -649,9 +706,10 @@ mr_apu apu (
 );
 
 // ---------------------------------------------------------------------------
-// DMA ($FE20-$FE3F) and Save RAM
+// DMA channels 0 ($FE20-$FE3F) and 1 ($FEA0-$FEBF), Save RAM, and the data
+// disk ($FEE0-$FEEF)
 // ---------------------------------------------------------------------------
-mr_dma dma (
+mr_dma dma0 (
 	.clk(clk),
 	.reset(sys_reset),
 	.run(cpu_run),
@@ -659,22 +717,48 @@ mr_dma dma (
 	.reg_addr(rq_a[4:0]),
 	.reg_we(io_we && rq_a[7:5] == 3'b001),
 	.reg_wdata(rq_wd),
-	.reg_rdata(dma_reg_rdata),
-	.sd_req(dma_sd_req),
-	.sd_we(dma_sd_we),
-	.sd_addr(dma_sd_addr),
-	.sd_wdata(dma_sd_wdata),
-	.sd_ack(dma_go),
-	.sd_done(dma_sd_done),
+	.reg_rdata(dma0_reg_rdata),
+	.sd_req(d0_sd_req),
+	.sd_we(d0_sd_we),
+	.sd_addr(d0_sd_addr),
+	.sd_wdata(d0_sd_wdata),
+	.sd_ack(d0_go),
+	.sd_done(d0_sd_done),
 	.sd_rdata(sd_rdata),
-	.l_req(dma_l_req),
-	.l_tgt(dma_l_tgt),
-	.l_addr(dma_l_addr),
-	.l_we(dma_l_we),
-	.l_wdata(dma_l_wdata),
-	.l_grant(dma_l_grant),
-	.l_rdata(dma_l_save ? save_rdata : vdp_mem_rdata),
-	.done(dma_done)
+	.l_req(d0_l_req),
+	.l_tgt(d0_l_tgt),
+	.l_addr(d0_l_addr),
+	.l_we(d0_l_we),
+	.l_wdata(d0_l_wdata),
+	.l_grant(d0_l_grant),
+	.l_rdata(dma_l_rdata),
+	.done(dma0_done)
+);
+
+mr_dma dma1 (
+	.clk(clk),
+	.reset(sys_reset),
+	.run(cpu_run),
+	.vblank(vblank_irq),
+	.reg_addr(rq_a[4:0]),
+	.reg_we(io_we && rq_a[7:5] == 3'b101),
+	.reg_wdata(rq_wd),
+	.reg_rdata(dma1_reg_rdata),
+	.sd_req(d1_sd_req),
+	.sd_we(d1_sd_we),
+	.sd_addr(d1_sd_addr),
+	.sd_wdata(d1_sd_wdata),
+	.sd_ack(d1_go),
+	.sd_done(d1_sd_done),
+	.sd_rdata(sd_rdata),
+	.l_req(d1_l_req),
+	.l_tgt(d1_l_tgt),
+	.l_addr(d1_l_addr),
+	.l_we(d1_l_we),
+	.l_wdata(d1_l_wdata),
+	.l_grant(d1_l_grant),
+	.l_rdata(dma_l_rdata),
+	.done(dma1_done)
 );
 
 mr_save save (
@@ -697,6 +781,33 @@ mr_save save (
 	.sd_buff_addr(sd_buff_addr),
 	.sd_buff_dout(sd_buff_dout),
 	.sd_buff_din(sd_buff_din),
+	.sd_buff_wr(sd_buff_wr)
+);
+
+mr_disk disk (
+	.clk(clk),
+	.reset(sys_reset),
+	.run(cpu_run),
+	.reg_addr(rq_a[3:0]),
+	.reg_we(io_we && rq_a[7:4] == 4'hE),
+	.reg_wdata(rq_wd),
+	.reg_rdata(disk_reg_rdata),
+	.a_addr(lm_addr[13:0]),
+	.a_we(disk_we),
+	.a_wdata(lm_wd),
+	.a_rdata(disk_rdata),
+	.done(disk_done),
+	.active(disk_active),
+	.img_mounted(disk_mounted),
+	.img_readonly(img_readonly),
+	.img_size(img_size),
+	.sd_lba(disk_lba),
+	.sd_rd(disk_rd),
+	.sd_wr(disk_wr),
+	.sd_ack(disk_ack),
+	.sd_buff_addr(sd_buff_addr),
+	.sd_buff_dout(sd_buff_dout),
+	.sd_buff_din(disk_buff_din),
 	.sd_buff_wr(sd_buff_wr)
 );
 

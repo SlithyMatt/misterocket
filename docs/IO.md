@@ -1,13 +1,13 @@
 # MiSTeRocket Programmer's Reference
 
-This covers the hardware implemented so far (phases 1 to 4: the system, video, audio, DMA, Save RAM, the NMI timer and the mouse). [ARCHITECTURE.md](ARCHITECTURE.md) describes the full planned design. Register names match [sdk/misterocket.inc](../sdk/misterocket.inc).
+This covers the hardware implemented so far (phases 1 to 5: the system, video, audio, two DMA channels, Save RAM, the NMI timer, the mouse, the sprite multiplexer and the data disk). [ARCHITECTURE.md](ARCHITECTURE.md) describes the full planned design. Register names match [sdk/misterocket.inc](../sdk/misterocket.inc).
 
 ## Program Files and Boot
 A program is a raw binary with the extension `.R88`, loaded from the OSD with **Load Program**. Byte 0 of the file goes to SDRAM address 0, and every later byte goes to the SDRAM address equal to its file offset, up to 32 MB.
 
 When the download finishes, the core:
 1. sets every register below to its reset value;
-2. clears VRAM and the sprite table to $00 and loads the default palette (about 0.3 ms);
+2. clears VRAM and all 512 sprite table entries to $00 and loads the default palette (about 0.3 ms);
 3. loads Save RAM from the program's save file, or clears it if there is none (see [Save RAM](#save-ram));
 4. starts the CPU at **$0000**, the first byte of the file.
 
@@ -39,7 +39,9 @@ At reset, the first 64 KB of SDRAM (and of the file) therefore appears flat.
 | $0000-$0FFF | SDRAM: page *n* is SDRAM bytes *n* × $2000 to *n* × $2000 + $1FFF |
 | $8000-$800F | VRAM: page $8000 + *n* is VRAM bytes *n* × $2000 to *n* × $2000 + $1FFF |
 | $8100-$8103 | Save RAM: page $8100 + *n* is Save RAM bytes *n* × $2000 to *n* × $2000 + $1FFF (32 KB) |
-| $8200 | VDP tables: $000-$3FF sprite table, $400-$7FF palette. Mirrored every 2 KB across the slot. |
+| $8200 | VDP tables: $000-$3FF sprites 0-127, $400-$7FF palette. Mirrored every 2 KB across the slot. |
+| $8201 | The whole sprite table: sprite *n* at offset 8 × *n* ($000-$FFF), mirrored at $1000 |
+| $8300-$8301 | The data disk buffer: page $8300 + *n* is buffer bytes *n* × $2000 to *n* × $2000 + $1FFF (16 KB, 32 blocks of 512 bytes) |
 | anything else | Open bus: reads $FF, writes are ignored |
 
 ### Palette
@@ -56,7 +58,7 @@ There are two modes, both at about 60 Hz. **Low-res** is 320×240 with a 15.7 kH
 The picture is built from back to front:
 1. the backdrop color (VID_BACKDROP), wherever nothing else draws;
 2. layer 0, then layer 1, then layer 2, each drawn over the ones before it where its pixels are not transparent;
-3. up to 128 sprites, each placed behind layer 0, between two layers, or in front of all of them by its priority.
+3. up to 512 sprites, each placed behind layer 0, between two layers, or in front of all of them by its priority.
 
 In every layer and sprite, **pixel value 0 is transparent**.
 
@@ -91,7 +93,7 @@ Tile *n*'s graphics start at Ln_TILES + *n* × the size of a tile (an 8×8 tile 
 **Scrolling:** Ln_HSCROLL and Ln_VSCROLL give the map pixel shown at the top-left of the screen. The map wraps around at its edges. With Ln_OPT bit 4 set, the layer also reads a **line scroll table** at Ln_LSCROLL (an even address): one 16-bit value per screen line, added to Ln_HSCROLL for that line, for parallax and wave effects.
 
 ### Sprites
-The sprite table is 128 entries of 8 bytes, at offset $000-$3FF of page $8200. Sprite *n*'s entry is at offset 8 × *n*:
+The sprite table is 512 entries of 8 bytes, at offset $000-$FFF of page $8201. Sprite *n*'s entry is at offset 8 × *n*. Sprites 0-127 also appear at offset $000-$3FF of page $8200, next to the palette, as in earlier versions.
 
 | Offset | Contents |
 |--------|----------|
@@ -101,9 +103,11 @@ The sprite table is 128 entries of 8 bytes, at offset $000-$3FF of page $8200. S
 | +6 | Bits 1-0 width and 3-2 height: 0 = 8, 1 = 16, 2 = 32, 3 = 64 pixels. Bit 4: 8 bpp (else 4 bpp). Bit 5: horizontal flip. Bit 6: vertical flip. |
 | +7 | Bits 3-0: palette offset (4 bpp). Bits 5-4: priority, 0 = behind layer 0, 1 = between layers 0 and 1, 2 = between layers 1 and 2, 3 = in front. Bit 7: on. |
 
-A sprite's graphics are packed pixels, row by row, with the leftmost pixel in the high bits. Where sprites overlap, the lower-numbered one is shown. The whole table is cleared (all sprites off) when a program starts.
+A sprite's graphics are packed pixels, row by row, with the leftmost pixel in the high bits. Where sprites overlap, the one scanned first (see below) is shown: with SPR_BASE 0, the lower-numbered one. The whole table is cleared (all sprites off) when a program starts.
 
-Each line shows at most **64 sprites**, the first 64 in number order that cross it. In high-res with all three layers on, there is time for about 50 8×8 sprites, or about 500 pixels of larger sprites, per line; low-res has more than twice that. If a line has more sprites than fit, the rest are not drawn on that line and VID_STATUS bit 1 is set for the frame. VID_STATUS bit 2 is set if non-transparent pixels of two sprites overlapped anywhere in the frame. Both bits describe the most recent complete frame and are updated at the start of each vertical blank.
+**Multiplexing:** the table has 512 entries, but for each line the hardware scans only SPR_COUNT of them, starting at entry SPR_BASE and wrapping from 511 to 0. At reset these are 128 and 0, which scans sprites 0-127, the ones page $8200 shows. Set SPR_COUNT to 512 to use every entry anywhere on the screen. Like the other registers, both are taken as each line starts, so a raster interrupt can change SPR_BASE part way down the screen and show a different set of sprites below (set it back in the frame interrupt). A smaller SPR_COUNT leaves more of the line's time for drawing sprites, since the scan takes one clock per entry while the layers are drawn.
+
+Each line shows at most **64 sprites**, the first 64 scanned that cross it. In high-res with all three layers on, there is time for about 50 8×8 sprites, or about 500 pixels of larger sprites, per line; low-res has more than twice that. If a line has more sprites than fit, the rest are not drawn on that line and VID_STATUS bit 1 is set for the frame. VID_STATUS bit 2 is set if non-transparent pixels of two sprites overlapped anywhere in the frame. Both bits describe the most recent complete frame and are updated at the start of each vertical blank.
 
 ### Timing of Changes
 The hardware draws each line during the line before it, taking the registers (VID_BACKDROP included) when it starts, so a register change shows from the second line after the one where it was made. To change something from line *L* on, for a split screen for example, set VID_IRQ_LINE to *L* − 2 and make the change in the raster interrupt handler.
@@ -145,15 +149,15 @@ Each time a channel reaches its end, its bit in PCM_END is set, which raises IRQ
 Samples are not interpolated: each output sample is the nearest earlier input sample, as on the Amiga. A channel fetches one sample per output sample, at most 8 SDRAM reads every 20 µs in all. These take turns with the CPU, so a CPU access to SDRAM now and then waits up to 7 clocks; the CPU's average speed is not measurably changed.
 
 ## DMA
-One DMA channel copies or fills bytes anywhere in the page space: SDRAM, VRAM, the sprite table and palette (page $8200), and Save RAM. It runs in the background while the CPU carries on.
+Two DMA channels copy or fill bytes anywhere in the page space: SDRAM, VRAM, the sprite table and palette (pages $8200-$8201), Save RAM and the data disk buffer. They run in the background while the CPU carries on. Channel 1 is the same as channel 0, with its registers $80 higher ($FEA0-$FEB1), and it sets IRQ_STATUS bit 6 where channel 0 sets bit 5. The two can run at once: they take turns at each memory, a byte at a time, so each runs at about half its speed while the other uses the same memory.
 
 Addresses are a page and an offset, as in the MMU. Together they form one 29-bit address, so stepping past the end of a page carries into the next page number. Each step is signed and 16 bits wide, so a negative step runs backward, and a step of 128 writes down a column of a tile map 128 bytes wide. A source in an unmapped page reads $FF, and writes to an unmapped page are ignored.
 
-To start a transfer, set the addresses, steps, length and DMA_CTRL, then write 1 to DMA_START. DMA_START bit 7 reads 1 until it finishes. At the end, IRQ_STATUS bit 5 is set. In fill mode, DMA_FILL is written to every destination byte and the source is not used. With DMA_CTRL bit 1 set, the transfer waits for the start of the next vertical blank. Writing 0 to DMA_START stops a transfer after its current byte, without the interrupt.
+To start a transfer, set the addresses, steps, length and DMA_CTRL, then write 1 to DMA_START. DMA_START bit 7 reads 1 until it finishes. At the end, IRQ_STATUS bit 5 (channel 1: bit 6) is set. In fill mode, DMA_FILL is written to every destination byte and the source is not used. With DMA_CTRL bit 1 set, the transfer waits for the start of the next vertical blank. Writing 0 to DMA_START stops a transfer after its current byte, without the interrupt.
 
 The address and length registers count as the transfer runs. Afterward they point just past the last byte, ready for a transfer that continues on. Don't write them while DMA is busy.
 
-Speed, in 100 MHz clocks per byte, measured in simulation with the CPU running: a fill of VRAM, the VDP tables or Save RAM takes 3 (33 MB/s); a copy among them 6 (16 MB/s); SDRAM to any of them 12.6 (8 MB/s); and anything to SDRAM 22.6 (4.4 MB/s), since each SDRAM write waits for the controller. DMA takes the SDRAM controller whenever the CPU isn't starting an access, so while it moves SDRAM data the CPU's own SDRAM accesses often wait for one of DMA's to end. Transfers that only touch VRAM, the tables and Save RAM don't slow the CPU at all.
+Speed of one channel, in 100 MHz clocks per byte, measured in simulation with the CPU running: a fill of VRAM, the VDP tables, Save RAM or the disk buffer takes 3 (33 MB/s); a copy among them 6 (16 MB/s); SDRAM to any of them 12.6 (8 MB/s); and anything to SDRAM 22.6 (4.4 MB/s), since each SDRAM write waits for the controller. DMA takes the SDRAM controller whenever the CPU isn't starting an access, so while it moves SDRAM data the CPU's own SDRAM accesses often wait for one of DMA's to end. Transfers that only touch VRAM, the tables, Save RAM and the disk buffer don't slow the CPU at all.
 
 ## Save RAM
 32 KB of Save RAM, at pages $8100-$8103, is kept in a save file for each program: `saves/MiSTeRocket/<program name>.sav` on the SD card.
@@ -163,6 +167,13 @@ Speed, in 100 MHz clocks per byte, measured in simulation with the CPU running: 
 - OSD **Reset** keeps Save RAM as it is.
 
 Loading another program within half a second of a write to Save RAM loses that write.
+
+## Data Disk
+A program can read and write a data file of any size on the SD card, 512 bytes at a time, for game data too big for SDRAM (streamed levels, music or video) or for its own save format. The user picks the file in the OSD with **Mount Data**; MiSTer remembers it and mounts it again each time the core starts, until another is chosen. Files with the extension `.DAT` are listed. A core can't create files or folders on the SD card, so the file must already exist, at its full size: make it on a computer (an empty file of the right size will do) and put it with the program, in `games/MiSTeRocket`.
+
+Transfers go through the 16 KB disk buffer, 32 blocks of 512 bytes at pages $8300-$8301, which the CPU and DMA read and write like any other memory. To read, set DISK_LBA (the first block of the file), DISK_BUF (the first buffer block) and DISK_COUNT (the number of blocks), then write 1 to DISK_CMD; to write the buffer's blocks to the file, write 2. DISK_CMD bit 7 reads 1 until the command ends, and IRQ_STATUS bit 7 is set when it does. The buffer block wraps from 31 to 0, so a long read can stream through the buffer while DMA copies out the blocks already read. The registers count as blocks complete, so another command carries on where the last one ended.
+
+A command fails, setting DISK_CMD bit 6, if no file is mounted, if it writes to a read-only file, or when it reaches the end of the file (blocks before the end are still moved). The file is never made longer. The speed depends on the SD card and on MiSTer's ARM side, which serves the blocks; it has not been measured yet. The disk LED is lit while a command runs. OSD **Reset** and loading a program stop a command after its current block.
 
 ## NMI Timer
 The NMI timer raises a non-maskable interrupt every NMI_PERIOD microseconds (1 µs to 16.7 s). Write the period, then 1 to NMI_CTRL. The first NMI comes one period later, and each period is counted from the end of the last, so they don't drift. Writing 0 stops the timer. It is stopped at reset, so a program that never starts it never sees an NMI. A new NMI_PERIOD takes effect at the end of the current period.
@@ -184,12 +195,12 @@ A page change takes effect on the next access. Code running in a slot can remap 
 | Address | Name | R/W | Contents |
 |---------|------|-----|----------|
 | $FE10 | SYS_ID | R | $52 ('R') |
-| $FE11 | SYS_VER | R | Core version, $01 |
+| $FE11 | SYS_VER | R | Core version: $02 (two DMA channels, 512 sprites, the data disk; $01 before) |
 | $FE12 | FRAME_L | R | Frame counter, low byte. Reading it latches the high byte into FRAME_H. |
 | $FE13 | FRAME_H | R | Frame counter, high byte, as latched by the last FRAME_L read |
 | $FE14 | RANDOM | R | Pseudo-random byte from a free-running 16-bit LFSR |
 | $FE15-$FE17 | LOAD_SIZE | R | Size of the loaded file in bytes, low byte first |
-| $FE18 | IRQ_STATUS | R/W | Bit 0: frame (set at the start of vertical blank; write 1 to clear). Bit 1: keyboard (set while the keyboard FIFO has data; cleared by reading it). Bit 2: raster (set at the start of line VID_IRQ_LINE; write 1 to clear). Bit 3: PCM (set while any PCM_END bit is set; cleared there). Bit 4: FM (set while a YM2151 timer flag is set with its interrupt enabled; cleared in the YM2151's register $14). Bit 5: DMA (set when a transfer ends; write 1 to clear). |
+| $FE18 | IRQ_STATUS | R/W | Bit 0: frame (set at the start of vertical blank; write 1 to clear). Bit 1: keyboard (set while the keyboard FIFO has data; cleared by reading it). Bit 2: raster (set at the start of line VID_IRQ_LINE; write 1 to clear). Bit 3: PCM (set while any PCM_END bit is set; cleared there). Bit 4: FM (set while a YM2151 timer flag is set with its interrupt enabled; cleared in the YM2151's register $14). Bit 5: DMA channel 0 and bit 6: DMA channel 1 (set when a transfer ends; write 1 to clear). Bit 7: data disk (set when a command ends; write 1 to clear). |
 | $FE19 | IRQ_ENABLE | R/W | The same bits. IRQ is requested while IRQ_STATUS & IRQ_ENABLE is non-zero. 0 at reset. |
 | $FE1A | NMI_CTRL | R/W | Bit 0: run the NMI timer. Writing 1 while it is stopped starts a new period. 0 at reset. |
 | $FE1B-$FE1D | NMI_PERIOD | R/W | Microseconds between NMIs, low byte first (0 acts as 1). 0 at reset. |
@@ -207,6 +218,7 @@ A page change takes effect on the next access. Code running in a slot can remap 
 | $FE2F | DMA_FILL | R/W | The byte written in fill mode |
 | $FE30 | DMA_CTRL | R/W | Bit 0: fill. Bit 1: start at the next vertical blank. |
 | $FE31 | DMA_START | R/W | Write 1 to start, 0 to stop. Reads bit 7: busy; bit 6: waiting for vertical blank. |
+| $FEA0-$FEB1 | DMA1_SRC ... DMA1_START | R/W | Channel 1: the same registers, $80 higher |
 
 The frame counter counts vertical blanks since the program started.
 
@@ -218,6 +230,8 @@ The frame counter counts vertical blanks since the program started.
 | $FE45-$FE46 | VID_LINE | R | Current line: 0-261 in low-res, 0-524 in high-res (visible lines first) |
 | $FE47 | VID_STATUS | R | Bit 0: in vertical blank. Bit 1: sprite overflow in the last frame. Bit 2: sprite collision in the last frame. Bit 3: the current frame is 640×480. |
 | $FE48-$FE49 | VID_IRQ_LINE | R/W | Line at whose start the raster interrupt (IRQ_STATUS bit 2) is raised, low byte first. 0 at reset. |
+| $FE4A-$FE4B | SPR_BASE | R/W | The first sprite table entry scanned for each line (0-511), low byte first. 0 at reset. |
+| $FE4C-$FE4D | SPR_COUNT | R/W | Sprite table entries scanned for each line (0-512; above 512 acts as 512), low byte first. 128 at reset. |
 | $FE50 + $10×*n* | L*n*_CTRL | R/W | Layer *n* mode (see Layers). $07 for layer 0 and $00 for the others at reset. |
 | $FE51 + $10×*n* | L*n*_OPT | R/W | Bits 3-0: bitmap palette offset. Bit 4: line scroll table on. |
 | $FE52 + $10×*n* | L*n*_MAP | R/W | 3 bytes: VRAM address of the tile map or bitmap |
@@ -269,3 +283,15 @@ Every register is 0 at reset unless stated. Multi-byte registers are low byte fi
 The keyboard delivers raw PS/2 set 2 scan codes. A key press is its code, a release is $F0 followed by the code, and extended keys are preceded by $E0. For example, pressing and releasing A gives $1C, $F0, $1C, and pressing the right arrow gives $E0, $74.
 
 The button names follow the OSD's controller mapping (**J1,A,B,X,Y,L,R,Select,Start**). Users map their own controllers to these names in the MiSTer menu.
+
+### Data Disk
+| Address | Name | R/W | Contents |
+|---------|------|-----|----------|
+| $FEE0-$FEE3 | DISK_LBA | R/W | Block number in the file of the next transfer, low byte first |
+| $FEE4 | DISK_BUF | R/W | Buffer block of the next transfer (0-31) |
+| $FEE5 | DISK_COUNT | R/W | Blocks to transfer (0-255; 0 does nothing) |
+| $FEE6 | DISK_CMD | R/W | Write 1: read blocks into the buffer; 2: write blocks from the buffer. Reads bit 7: busy; bit 6: the last command failed. |
+| $FEE7 | DISK_STATUS | R | Bit 0: a file is mounted. Bit 1: it is read-only. |
+| $FEE8-$FEEB | DISK_SIZE | R | The file's size in blocks, low byte first (a partial last block counts) |
+
+Don't write DISK_LBA, DISK_BUF or DISK_COUNT while a command is busy; such writes are ignored.

@@ -10,6 +10,9 @@
 //   - a save file: with sav_mount set, download() mounts it (as MiSTer does
 //     for "FS" entries), and the core's SD reads and writes go to sav[], of
 //     sav_size bytes (0: a new, empty file); sav_wr_blocks counts writes
+//   - a data disk: mount_disk(size, ro) mounts dsk[] (up to 256 KB) as SD
+//     image 1; the core's reads and writes go to it, and dsk_rd_blocks and
+//     dsk_wr_blocks count them
 // A testbench instantiates it as `h` and drives reset, joy0, ps2_key and
 // ps2_mouse.
 
@@ -41,10 +44,22 @@ integer     sav_size = 0;
 integer     sav_wr_blocks = 0, sav_rd_blocks = 0;
 reg   [7:0] sav [0:32767];
 reg         img_mounted = 1'b0;
+reg         img_readonly = 1'b0;
 reg  [63:0] img_size = 64'd0;
 wire [31:0] ss_lba;
 wire        ss_rd, ss_wr;
 reg         ss_ack = 1'b0;
+
+// Data disk
+reg   [7:0] dsk [0:262143];
+integer     dsk_size = 0;
+integer     dsk_wr_blocks = 0, dsk_rd_blocks = 0;
+reg         dsk_mounted = 1'b0;
+wire [31:0] dk_lba;
+wire        dk_rd, dk_wr;
+reg         dk_ack = 1'b0;
+wire  [7:0] dk_buff_din;
+wire        disk_active;
 reg   [8:0] ss_buff_addr = 9'd0;
 reg   [7:0] ss_buff_dout = 8'd0;
 wire  [7:0] ss_buff_din;
@@ -76,7 +91,7 @@ mr_core dut (
 	.ps2_mouse(ps2_mouse),
 	.ps2_mouse_ext(ps2_mouse_ext),
 	.img_mounted(img_mounted),
-	.img_readonly(1'b0),
+	.img_readonly(img_readonly),
 	.img_size(img_size),
 	.sd_lba(ss_lba),
 	.sd_rd(ss_rd),
@@ -87,6 +102,13 @@ mr_core dut (
 	.sd_buff_din(ss_buff_din),
 	.sd_buff_wr(ss_buff_wr),
 	.saving(saving),
+	.disk_mounted(dsk_mounted),
+	.disk_lba(dk_lba),
+	.disk_rd(dk_rd),
+	.disk_wr(dk_wr),
+	.disk_ack(dk_ack),
+	.disk_buff_din(dk_buff_din),
+	.disk_active(disk_active),
 	.sd_ready(sd_ready),
 	.sd_start(sd_start),
 	.sd_we(sd_we),
@@ -283,22 +305,40 @@ task download(input integer size);
 	end
 endtask
 
-// The HPS side of the save file: one 512-byte block per request, like
-// hps_io (sd_ack while the block moves, sd_buff_wr for each byte read)
+// Mount the data disk (MiSTer does this from the OSD, or at start-up)
+task mount_disk(input integer size, input ro);
+	begin
+		@(posedge clk);
+		dsk_size = size;
+		img_size <= size;
+		img_readonly <= ro;
+		dsk_mounted <= 1'b1;
+		@(posedge clk);
+		dsk_mounted <= 1'b0;
+		img_readonly <= 1'b0;
+	end
+endtask
+
+// The HPS side of both SD images: one 512-byte block per request, like
+// hps_io (its ack while the block moves, sd_buff_wr for each byte read; the
+// buffer signals are shared, and one image is served at a time)
 initial begin : sd_image
 	integer i, base;
-	reg wr;
+	reg wr, d;
 	forever begin
 		@(posedge clk);
-		if (ss_rd || ss_wr) begin
-			wr = ss_wr;
-			base = ss_lba[5:0] * 512;
+		if (ss_rd || ss_wr || dk_rd || dk_wr) begin
+			d = !(ss_rd || ss_wr);
+			wr = d ? dk_wr : ss_wr;
+			base = d ? dk_lba * 512 : ss_lba[5:0] * 512;
 			repeat (20) @(posedge clk);
-			ss_ack <= 1'b1;
+			if (d) dk_ack <= 1'b1;
+			else ss_ack <= 1'b1;
 			for (i = 0; i < 512; i = i + 1) begin
 				ss_buff_addr <= i;
 				if (!wr) begin
-					ss_buff_dout <= (base + i < sav_size) ? sav[base + i] : 8'hFF;
+					if (d) ss_buff_dout <= (base + i < dsk_size) ? dsk[base + i] : 8'h00;
+					else ss_buff_dout <= (base + i < sav_size) ? sav[base + i] : 8'hFF;
 					ss_buff_wr <= 1'b1;
 					@(posedge clk);
 					ss_buff_wr <= 1'b0;
@@ -306,11 +346,17 @@ initial begin : sd_image
 				end
 				else begin
 					repeat (3) @(posedge clk);
-					sav[base + i] = ss_buff_din;
+					if (d) dsk[base + i] = dk_buff_din;
+					else sav[base + i] = ss_buff_din;
 				end
 			end
+			dk_ack <= 1'b0;
 			ss_ack <= 1'b0;
-			if (wr) begin
+			if (d) begin
+				if (wr) dsk_wr_blocks = dsk_wr_blocks + 1;
+				else dsk_rd_blocks = dsk_rd_blocks + 1;
+			end
+			else if (wr) begin
 				sav_wr_blocks = sav_wr_blocks + 1;
 				if (sav_size < base + 512) sav_size = base + 512;
 			end
