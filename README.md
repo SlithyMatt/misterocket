@@ -18,7 +18,7 @@ or, in an existing clone, run `git submodule update --init`.
 Phase 1 (bring-up) is complete and runs on hardware. The CPU, the 8-slot MMU over 32 MB SDRAM, the program loader, frame interrupts, 6 controllers and the keyboard all work. Phase 2 (video) is complete and runs on hardware: three tile/bitmap layers with scrolling and line scroll tables, 128 sprites, the 640×480 mode and the raster interrupt. Phase 3 (audio) is complete and runs on hardware: a 16-voice PSG, an 8-channel FM synthesizer (a YM2151, using [jt51](https://github.com/jotego/jt51)), 8 PCM channels that play samples from SDRAM, a mixer, and interrupts for the end of a sample and the FM timers. Phase 4 is complete and runs on hardware: DMA, 32 KB of Save RAM kept in a save file for each program (written back to the SD card by itself after every save), an NMI interval timer, and the mouse. Phase 5 is complete and runs on hardware: a second DMA channel, a sprite multiplexer (512 sprites, with SPR_BASE and SPR_COUNT choosing which are scanned for each line), and a data disk, a file chosen in the OSD with **Mount Data** that programs read and write in 512-byte blocks. [docs/IO.md](docs/IO.md) is the programmer's reference for what exists now.
 
 ## Building
-Open `MiSTeRocket.qpf` in Quartus Prime 17.0.x (the MiSTer standard) and compile. The output is `output_files/MiSTeRocket.rbf`, and after each successful compile [rbf_date.tcl](rbf_date.tcl) also copies it to `output_files/MiSTeRocket_YYYYMMDD.rbf`, the dated name MiSTer expects. Copy the dated file to `_Console` on the MiSTer's SD card, and put `.R88` programs in `games/MiSTeRocket`.
+Open `MiSTeRocket.qpf` in Quartus Prime 17.0.x (the MiSTer standard) and compile. The output is `output_files/MiSTeRocket.rbf`, and after each successful compile [rbf_date.tcl](rbf_date.tcl) also copies it to `output_files/MiSTeRocket_YYYYMMDD.rbf`, the dated name MiSTer expects. The build meets timing with no critical warnings. Copy the dated file to `_Console` on the MiSTer's SD card, and put `.R88` programs in `games/MiSTeRocket`.
 
 `sys/` is the MiSTer framework from [Template_MiSTer](https://github.com/MiSTer-devel/Template_MiSTer) (commit d6324f2), unmodified.
 
@@ -37,7 +37,7 @@ r88asm -o demo/hello.R88 sdk/misterocket.inc demo/hello.asm sdk/font8x8.asm
 or, in `sim`, run `make demo`.
 
 To try it on a MiSTer:
-1. Copy the dated core, such as `output_files/MiSTeRocket_20261130.rbf`, to `_Console` on the SD card.
+1. Copy the dated core, such as `output_files/MiSTeRocket_20261205.rbf`, to `_Console` on the SD card.
 2. Copy `hello.R88` (from a release, or built as above) to `games/MiSTeRocket`.
 3. Load the core. The OSD opens by itself after about a second; choose **Load Program** and pick `hello.R88`.
 
