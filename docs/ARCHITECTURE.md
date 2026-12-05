@@ -194,7 +194,6 @@ DMA reaches VRAM, the VDP tables and Save RAM through the same port as the CPU, 
 | Device | Source | Registers |
 |--------|--------|-----------|
 | Controllers 1-6 | `joystick_0`-`joystick_5` | A 16-bit button state for each player (D-pad + 12 buttons, named in the OSD `J1,...` string) and a signed 8-bit X/Y for each analog stick |
-| Paddle / spinner | `paddle_*`, `spinner_*` | 8-bit values for each player *(not implemented yet)* |
 | Keyboard | `ps2_key` | A 16-entry FIFO of raw set 2 scan codes, as on the Rocket88 Computer, plus an IRQ |
 | Mouse | `ps2_mouse` | Accumulated signed 16-bit X/Y movements (taken when read; Y counts down the screen), wheel and buttons |
 
