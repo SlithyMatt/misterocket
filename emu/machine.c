@@ -438,7 +438,7 @@ static uint8_t io_read(mr_machine *m, uint8_t a)
 			m->frame_hi = (uint8_t)(m->frame_cnt >> 8);
 			return (uint8_t)m->frame_cnt;
 		case 0x13: return m->frame_hi;
-		case 0x14: return lfsr_read(m);
+		case 0x14: return m->fixed_random >= 0 ? (uint8_t)m->fixed_random : lfsr_read(m);
 		case 0x15: return (uint8_t)m->load_size;
 		case 0x16: return (uint8_t)(m->load_size >> 8);
 		case 0x17: return (uint8_t)(m->load_size >> 16);
@@ -613,6 +613,7 @@ void mr_init(mr_machine *m)
 	m->cpu.write = cpu_write;
 	r88_power_on(&m->cpu);
 	m->lfsr = 0xACE1;
+	m->fixed_random = -1;
 	OPM_Reset(&m->apu.opm, opm_flags_none);
 	sys_reset(m);
 	m->apu.next_sample = AUDIO_DIV;

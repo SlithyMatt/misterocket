@@ -11,6 +11,8 @@
 ;   text_putc       A = character. 10 (\n) starts the next line.
 ;   text_print      BC = a string ending in 0
 ;   text_dec16      BC = a number, printed in decimal
+;   text_dec16w     BC = a number, A = width: in decimal, with spaces in front
+;                   to fill the width
 ;   text_dec8       A = a number, printed in decimal
 ;   text_hex16      BC = a number, printed as 4 hex digits
 ;   text_hex8       A = a number, printed as 2 hex digits
@@ -256,11 +258,14 @@ _tpr_done:
 .endif
 
 ; Decimal: divide by 10 until 0, pushing the digits, then print them
-.ifused text_dec8, text_dec16
+.ifused text_dec8, text_dec16, text_dec16w
 text_dec8:
 	ldb #0
 	ldc a
 text_dec16:
+	lda #0
+text_dec16w:
+	sta R5+1                    ; the width
 	lda #0
 	sta R5
 _td_div:
@@ -277,6 +282,17 @@ _td_div:
 	lda b
 	ora c
 	jpnz _td_div
+_td_pad:
+	lda R5                      ; digits >= width: no more spaces
+	ldb R5+1
+	cpa b
+	jmpc _td_out
+	lda #' '
+	jsr text_putc
+	lda R5+1
+	dec a
+	sta R5+1
+	jmpr _td_pad
 _td_out:
 	pla
 	jsr text_putc

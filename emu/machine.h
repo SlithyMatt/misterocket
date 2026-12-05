@@ -54,6 +54,7 @@ typedef struct {
 	uint32_t fb[FB_H][FB_W];		/* 0x00RRGGBB */
 	int frame_hires;				/* mode of the lines in fb */
 	int frame_ready;
+	int hide_lo, hide_hi;			/* testing: sprites hide_lo-hide_hi aren't drawn */
 } mr_vdp;
 
 /* ---------------------------------------------------------------- APU */
@@ -124,6 +125,7 @@ typedef struct mr_machine {
 	uint8_t frame_hi;
 	uint16_t lfsr;
 	uint64_t lfsr_t;
+	int fixed_random;				/* testing: RANDOM reads this (-1: the LFSR) */
 	int nmi_run;
 	uint32_t nmi_period;
 	uint64_t nmi_next;

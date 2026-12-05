@@ -86,6 +86,8 @@ What is approximate:
 | `--event N,keyup,HEX` | At frame N, release it |
 | `--event N,mousex,HEX` | At frame N, move the mouse right by HEX, a 16-bit value (`FFF6` is 10 to the left); `mousey` moves it down |
 | `--event N,mousebtn,HEX` | From frame N, the mouse buttons are HEX (bit 0 left, 1 right, 2 middle) |
+| `--hide-sprites A-B` | Don't draw sprites A to B (for comparing pictures with sprites placed at random) |
+| `--fixed-random V` | RANDOM always reads V, so a program that uses it does the same every run |
 
 For example, this checks that the bring-up test turns white while a button is held:
 ```

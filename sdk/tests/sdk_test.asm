@@ -220,11 +220,26 @@ rb_next:
 	jsr text_dec16
 	lda #$AF
 	jsr text_hex8
+	lda #3                              ; row 3: "   42", then "123456" doesn't fit 5
+	ldc #3
+	jsr text_at
+	LDBC 42
+	lda #5
+	jsr text_dec16w
+	LDBC 0
+	lda #3
+	jsr text_dec16w
 	lda #0                              ; the bottom line, for the picture
 	ldc #29
 	jsr text_at
 	LDBC bottom_text
 	jsr text_print
+	SET16 R0, (TEXT_MAP + 3 * TEXT_MAP_W * 2 + 3 * 2) & $1FFF
+	SET16 R1, 16
+	LDBC 7
+	LDDD (RES + $170) & $1FFF
+	LDEE PAGE_VRAM + (TEXT_MAP >> 13)
+	jsr phys_copy
 	; the map entries at row 2, columns 3-11
 	SET16 R0, (TEXT_MAP + 2 * TEXT_MAP_W * 2 + 3 * 2) & $1FFF
 	SET16 R1, 18
@@ -418,6 +433,13 @@ in_loop:
 	lda mouse_pressed
 	ora RES + $165
 	sta RES + $165
+	lda mouse_dx                ; the largest move right seen
+	ldb a
+	lda RES + $169
+	cpa b
+	jmpc in_dx
+	stb RES + $169
+in_dx:
 	ldb mouse_x
 	lda RES + $160
 	cpa b
@@ -466,6 +488,8 @@ in_next:
 	sta RES + $166
 	lda kbd_mods
 	sta RES + $167
+	lda key_presses
+	sta RES + $168
 
 	; ----- done: the results into Save RAM at $100 -----
 	LDBC $100

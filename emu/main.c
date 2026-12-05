@@ -321,6 +321,8 @@ static void usage(void)
 	"      --event N,mousex,HEX   at frame N, move the mouse right (16-bit,\n"
 	"                             so FFF6 is 10 left); mousey: down\n"
 	"      --event N,mousebtn,HEX from frame N, the mouse buttons are HEX\n"
+	"      --hide-sprites A-B     don't draw sprites A to B\n"
+	"      --fixed-random V       RANDOM always reads V\n"
 	"\n"
 	"Keys: F12 reset, F11 full screen, F10 release the mouse, F9 keyboard as\n"
 	"controller (arrows, Z A, X B, A X, S Y, Q L, W R, Backspace Select,\n"
@@ -345,6 +347,7 @@ int main(int argc, char **argv)
 	const char *prog = NULL, *disk = NULL, *save = NULL, *shot = NULL, *wavpath = NULL;
 	int disk_ro = 0, no_save = 0, full = 0, no_audio = 0, headless = 0;
 	double scale = 1.5;
+	int hide_lo = -1, hide_hi = -1, fixed_random = -1;
 	long frames = -1, frame = 0;
 	uint16_t script_joy[6] = { 0 };
 	char *save_alloc = NULL;
@@ -373,6 +376,11 @@ int main(int argc, char **argv)
 		else if (!strcmp(a, "--no-audio")) no_audio = 1;
 		else if (!strcmp(a, "--headless")) headless = 1;
 		else if (!strcmp(a, "--frames")) { NEED(); frames = atol(arg); }
+		else if (!strcmp(a, "--fixed-random")) { NEED(); fixed_random = (int)strtol(arg, NULL, 0) & 255; }
+		else if (!strcmp(a, "--hide-sprites")) {
+			NEED();
+			if (sscanf(arg, "%d-%d", &hide_lo, &hide_hi) != 2) { fprintf(stderr, "bad range: %s\n", arg); return 1; }
+		}
 		else if (!strcmp(a, "--screenshot")) { NEED(); shot = arg; }
 		else if (!strcmp(a, "--wav")) { NEED(); wavpath = arg; }
 		else if (!strcmp(a, "--event")) {
@@ -388,6 +396,9 @@ int main(int argc, char **argv)
 	if (scale < 0.5) scale = 0.5;
 
 	mr_init(&M);
+	M.vdp.hide_lo = hide_lo;
+	M.vdp.hide_hi = hide_hi;
+	M.fixed_random = fixed_random;
 	if (!no_save && !save) save = save_alloc = default_save(prog);
 	if (mr_load(&M, prog, no_save ? NULL : save)) {
 		fprintf(stderr, "can't read %s\n", prog);

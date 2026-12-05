@@ -148,6 +148,9 @@ def main():
     check(r[0x160] == 100, "mouse_x followed the mouse to 100 (largest seen %d)" % r[0x160])
     expect(0x161, [0, 0, 239, 0], "mouse_x and mouse_y kept on the screen")
     expect(0x165, [1, 1, 0], "mouse_pressed, mouse_btn; kbd_mods 0 at the end")
+    expect(0x168, [11], "key_presses counts every press, Shift, Ctrl and Caps Lock too")
+    expect(0x169, [100], "mouse_dx: the movement in a frame")
+    expect(0x170, sum(([ord(ch) - 0x20, 0xF0] for ch in "   42  0"), []), "text_dec16w pads to the width")
     # sound
     expect(0x104, [0x34, 0x12, 0xC5, 2, 0x40], "psg_set")
     expect(0x109, [0x02, 0x01, 0], "psg_freq, psg_off")

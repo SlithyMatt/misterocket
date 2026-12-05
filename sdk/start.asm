@@ -91,12 +91,13 @@
 .endmacro
 
 ; Call the handler for IRQ_STATUS bit `bit`, if the source is being handled
-; and has a handler; `ack` 1 writes the bit to IRQ_STATUS first
+; and has a handler; `ack` 1 writes the bit to IRQ_STATUS first. _irq_bits
+; holds the sources still to look at, shifted so that this one is in bit 0.
 .macro _IRQ_DISPATCH bit, ack
-	lda _irq_bits
-	and #1 << bit
-	jmpz @skip
+	lsr _irq_bits
+	jpnc @skip
 .if ack
+	lda #1 << bit
 	sta IRQ_STATUS
 .endif
 	ldb #(irq_handlers + 2 * bit).high
@@ -168,6 +169,8 @@ _sdk_irq:
 	dec bc
 	jsr (bc)
 _si_frame_done:
+	lsr _irq_bits               ; the frame is done: the others, keyboard first
+	jmpz _si_end                ; (often there are none)
 	_IRQ_DISPATCH IRQB_KEYBOARD, 0
 	_IRQ_DISPATCH IRQB_RASTER, 1
 	_IRQ_DISPATCH IRQB_PCM, 0
@@ -175,6 +178,7 @@ _si_frame_done:
 	_IRQ_DISPATCH IRQB_DMA0, 1
 	_IRQ_DISPATCH IRQB_DMA1, 1
 	_IRQ_DISPATCH IRQB_DISK, 1
+_si_end:
 .if SDK_IRQ_SAVE
 	_PULL_R7_R0
 .endif

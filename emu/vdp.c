@@ -280,7 +280,7 @@ static void render_line(mr_machine *m, int line)
 			int y = s[2] | ((s[3] & 3) << 8);
 			int dy = (line - y) & 1023;
 			int h = 8 << ((s[6] >> 2) & 3);
-			if ((s[7] & 0x80) && dy < h) {
+			if ((s[7] & 0x80) && dy < h && !(num >= v->hide_lo && num <= v->hide_hi)) {
 				if (nl < 64) {
 					dys[nl] = dy;
 					list[nl++] = num;

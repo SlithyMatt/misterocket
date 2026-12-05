@@ -38,6 +38,13 @@ To run it on a MiSTer, copy `game.R88` to `games/MiSTeRocket` and load it from t
 
 `sdk.inc` must come first, since it puts a jump to the startup code at $0000, where the core starts a program. `sdk.asm` goes after the program's code; each routine in it is in an `.ifused` block, so only the routines the program uses (and the ones they use) are assembled. `.org SDK_RAM` and `.res` place variables in RAM without taking space in the file.
 
+## Names
+Every label is global, in the program and the SDK alike. The SDK's routines and variables have the names in the reference below; its internal names start with `_`, so a program should avoid starting its own names that way.
+
+A program's own label always wins: if a program defines a name that is also an SDK routine, the SDK's routine isn't assembled. So there is no clash with a routine the program doesn't use, and a program can replace one it wants to work differently (another `text_putc`, say), as long as the replacement takes the same arguments. The Streaming demo has its own `rand`, for example.
+
+The demos in [demo](../demo) are larger examples: [hello.asm](../demo/hello.asm) (text and input), [video.asm](../demo/video.asm) (layers, sprites and raster interrupts), [audio.asm](../demo/audio.asm) (FM, PSG and PCM), [system.asm](../demo/system.asm) (Save RAM, the NMI timer and the mouse) and [stream.asm](../demo/stream.asm) (the data disk and both DMA channels).
+
 ## Startup
 The startup code:
 1. sets the stack pointer to `SDK_STACK` ($FE00);
@@ -152,6 +159,7 @@ They use DMA channel 0 and return when it is done, so they are fast: about 8 MB/
 | `text_putc` | A = character | 10 starts a new line |
 | `text_print` | BC = string ending in 0 | |
 | `text_dec16`, `text_dec8` | BC, or A | A number in decimal |
+| `text_dec16w` | BC = number, A = width | In decimal, with spaces in front to fill the width |
 | `text_hex16`, `text_hex8` | BC, or A | A number in hex |
 
 Variables: `text_col`, `text_row`, `text_color`.
@@ -165,8 +173,9 @@ Variables: `text_col`, `text_row`, `text_color`.
 
 Variables, as of the last `input_update`:
 * `joy_held`, `joy_pressed`, `joy_released`: 12 bytes each, JOYn_L and JOYn_H for players 0-5. Pressed and released are the buttons that went down or up since the call before. Test them with the `JOY_` bits.
-* `mouse_x`, `mouse_y`: the pointer, moved by the mouse and kept on the screen; `mouse_btn`, `mouse_pressed`; `mouse_wheel` (movement since the call before).
+* `mouse_x`, `mouse_y`: the pointer, moved by the mouse and kept on the screen; `mouse_dx`, `mouse_dy`: the movement since the call before (signed, 16 bits), for a program that moves something of its own; `mouse_btn`, `mouse_pressed`; `mouse_wheel` (movement since the call before).
 * `kbd_mods`: `KMOD_SHIFT`, `KMOD_CTRL`, `KMOD_ALT` held, and `KMOD_CAPS` (Caps Lock on).
+* `key_presses`: counts every key press, of any key, including Shift and keys with no character (wrapping at 256).
 
 `key_get` turns keys into characters for a US keyboard. `input_update` reads the keyboard itself, so a program that uses it shouldn't read KBD_DATA or enable the keyboard interrupt.
 

@@ -96,7 +96,10 @@ mouse_y:        .res 2
 mouse_btn:      .res 1      ; MOUSE_BTN as of the last input_update
 mouse_pressed:  .res 1      ; buttons that went down
 mouse_wheel:    .res 1      ; wheel movement since the last input_update, signed
+mouse_dx:       .res 2      ; mouse movement right since the last input_update, signed
+mouse_dy:       .res 2      ; and down
 kbd_mods:       .res 1      ; KMOD_ bits: modifiers held, Caps Lock on
+key_presses:    .res 1      ; counts every key press (any key), wrapping
 _kbd_prefix:    .res 1      ; bit 0: $F0 (release) seen, bit 1: $E0 (extended) seen
 _kbd_q:         .res 8      ; characters waiting for key_get
 _kbd_qr:        .res 1

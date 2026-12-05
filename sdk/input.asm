@@ -8,7 +8,9 @@
 ;     mouse_x/y     the pointer, moved by the mouse and kept on the screen
 ;     mouse_btn     MOUSE_BTN; mouse_pressed: buttons that went down
 ;     mouse_wheel   wheel movement since the last call, signed
+;     mouse_dx/dy   the mouse's movement since the last call, signed 16-bit
 ;     kbd_mods      KMOD_SHIFT, KMOD_CTRL, KMOD_ALT held, and KMOD_CAPS on
+;     key_presses   counts every key press, of any key (wrapping at 256)
 ;   key_get         -> A: the next key pressed, as a character (US layout,
 ;                   with Shift, Caps Lock and Ctrl+letter) or a KEY_ code;
 ;                   0 if none. 8 keys are kept between calls.
@@ -51,15 +53,19 @@ input_update:
 
 	; Mouse: add the movement, and keep the pointer on the screen
 	lda MOUSE_X                 ; (the low byte first: it latches the high)
+	sta mouse_dx
 	add mouse_x
 	sta mouse_x
 	lda MOUSE_X+1
+	sta mouse_dx+1
 	adc mouse_x+1
 	sta mouse_x+1
 	lda MOUSE_Y
+	sta mouse_dy
 	add mouse_y
 	sta mouse_y
 	lda MOUSE_Y+1
+	sta mouse_dy+1
 	adc mouse_y+1
 	sta mouse_y+1
 	SET16 R6, 320
@@ -224,6 +230,9 @@ _kc_m3:
 	jmpz _kc_press
 	rts
 _kc_press:
+	lda key_presses
+	inc a
+	sta key_presses
 	lda _kbd_prefix
 	and #2
 	jpnz _kc_ext
