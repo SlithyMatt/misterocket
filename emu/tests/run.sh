@@ -11,7 +11,7 @@ mkdir -p $OUT
 
 [ -x $ASM ] || make -C $ROOT/rtl/rocket88/tools/r88asm >/dev/null
 for d in hello video audio system stream; do
-	$ASM -o $OUT/$d.R88 $ROOT/sdk/misterocket.inc $ROOT/demo/$d.asm $ROOT/sdk/font8x8.asm >/dev/null
+	$ASM -I $ROOT/sdk -o $OUT/$d.R88 $ROOT/demo/$d.asm >/dev/null
 done
 $ASM -o $OUT/bringup.R88 $ROOT/sdk/misterocket.inc $ROOT/demo/bringup.asm >/dev/null
 

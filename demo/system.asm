@@ -9,22 +9,21 @@
 ; Click (the left mouse button, or A) to count a click.
 ; DMA copies the font into VRAM, clears the screen and draws the cursor.
 ;
-; Build from the repository root (the definitions first, the font last):
-;   r88asm -o demo/system.R88 sdk/misterocket.inc demo/system.asm sdk/font8x8.asm
+; Build from the repository root:
+;   r88asm -I sdk -o demo/system.R88 demo/system.asm
 ;
-; Memory while running:
-;   slot 0     $0000-$1FFF  this program
-;   slot 1     $2000-$3FFF  variables and the stack (SDRAM)
-;   slots 2-3  $4000-$7FFF  VRAM $0000-$3FFF: the text map, the font, the cursor
-;   slot 4     $8000-$9FFF  Save RAM page 0
-;   slot 6     $C000-$DFFF  the VDP tables (sprites at $C000, palette at $C400)
+; It uses the SDK (sdk/README.md) for startup, interrupts, the text layer,
+; input and sprites. The variables stay at $2000, where sim/tb_system.sv
+; looks for them.
 
-SPRITES     = $C000
-PALETTE     = $C400
-VRAM_CPU    = $4000
-TEXT_MAP    = $0000         ; layer 0: 64x32 map
-FONT_AT     = $1000         ; layer 0 tiles: the font, 1 bpp
-CURSOR_AT   = $2000         ; the cursor: 8x8, 8 bpp
+; The text layer: layer 0, its map at VRAM $0000 and the font at $1000
+TEXT_LAYER  = 0
+TEXT_MAP    = $0000
+TEXT_FONT   = $1000
+
+.include "sdk.inc"
+
+CURSOR_AT   = $2000         ; the cursor: 8x8, 8 bpp, in VRAM
 SAVE        = $8000         ; Save RAM, through slot 4
 
 ; Save RAM layout
@@ -33,85 +32,55 @@ SAVE_STARTS = SAVE+2        ; 2 bytes
 SAVE_CLICKS = SAVE+4        ; 2 bytes
 
 BG          = 2             ; palette indexes
+WHITE       = 1             ; text in palette offset 0
 YELLOW      = 4
 
 MAX_X       = 320 - 8       ; the cursor's limits
 MAX_Y       = 240 - 8
 
-; Variables
+; Variables (at fixed addresses: the testbench reads them)
 VARS        = $2000
-frame_flag  = VARS          ; set by the frame interrupt
 hund        = VARS+1        ; hundredths of a second, counted by the NMI
 secs        = VARS+2        ; 2 bytes: seconds
 pos_x       = VARS+4        ; 2 bytes: the cursor
 pos_y       = VARS+6        ; 2 bytes
 prev_btn    = VARS+8        ; buttons last frame (bit 0: click)
-num         = VARS+9        ; 2 bytes: print_num's value
-digit       = VARS+11       ; print_num: a digit has been printed
-count_d     = VARS+12       ; print_num: this digit
-low         = VARS+13       ; print_num: the low byte of a difference
-STACK_TOP   = $4000
-
-.macro LDBC value
-	ldb #(value).high
-	ldc #(value).low
-.endmacro
-
-.macro LDDD value
-	LDBC value
-	exd
-.endmacro
-
-.macro SET8 reg, value
-	lda #value
-	sta reg
-.endmacro
-
-.macro SET16 reg, value
-	lda #(value).low
-	sta reg
-	lda #(value).high
-	sta reg+1
-.endmacro
-
-.macro SET24 reg, value
-	SET16 reg, value
-	lda #(value) >> 16
-	sta reg+2
-.endmacro
 
 ; Draw a zero-terminated string at a tile row and column
 .macro TEXT string, trow, tcol
-	LDDD VRAM_CPU + TEXT_MAP + (trow) * 128 + (tcol) * 2
+	lda #tcol
+	ldc #trow
+	jsr text_at
 	LDBC string
-	jsr draw_text
+	jsr text_print
 .endmacro
 
-; Print a 16-bit variable in decimal at a tile row and column
+; Print a 16-bit variable in decimal, 5 characters wide, at a row and column
 .macro NUMBER var, trow, tcol
-	lda var
-	sta num
-	lda var+1
-	sta num+1
-	LDDD VRAM_CPU + TEXT_MAP + (trow) * 128 + (tcol) * 2
-	jsr print_num
+	lda #tcol
+	ldc #trow
+	jsr text_at
+	LDBC_M var
+	lda #5
+	jsr text_dec16w
 .endmacro
 
-.org $0000
-start:
-	sei
-	lds STACK_TOP
+; DD = pos_x, EE = pos_y, for spr_set and spr_move (keeps BC)
+.macro LD_POS
+	exd
+	ldc pos_x
+	ldb pos_x+1
+	exd
+	exe
+	ldc pos_y
+	ldb pos_y+1
+	exe
+.endmacro
 
-	SET16 VEC_IRQ, irq
-	SET16 VEC_NMI, nmi
-
-	SET16 MMU_SLOT2, PAGE_VRAM  ; slots 2-3: VRAM pages 0-1
-	SET16 MMU_SLOT3, PAGE_VRAM+1
-	SET16 MMU_SLOT4, PAGE_SAVE  ; slot 4: Save RAM
-	SET16 MMU_SLOT6, PAGE_VDP_TABLES
+main:
+	MAP 4, PAGE_SAVE            ; slot 4: Save RAM
 
 	lda #0                      ; SDRAM is not cleared, so set every variable
-	sta frame_flag
 	sta hund
 	sta secs
 	sta secs+1
@@ -135,63 +104,42 @@ new_save:
 	SET8 SAVE_MAGIC, 'M'
 	SET8 SAVE_MAGIC+1, 'R'
 have_save:
-	lda SAVE_STARTS
-	add #1
-	sta SAVE_STARTS
-	lda SAVE_STARTS+1
-	adcz
-	sta SAVE_STARTS+1
+	INC16 SAVE_STARTS
 
 	; The screen: white text on a dark blue backdrop, a yellow cursor
 	SET8 VID_CTRL, 0
-	lda #$FF
-	sta PALETTE + 1 * 4
-	sta PALETTE + 1 * 4 + 1
-	sta PALETTE + 1 * 4 + 2
-	sta PALETTE + YELLOW * 4
-	sta PALETTE + YELLOW * 4 + 1
-	SET8 PALETTE + YELLOW * 4 + 2, $20
-	SET8 PALETTE + BG * 4, $10
-	SET8 PALETTE + BG * 4 + 1, $18
-	SET8 PALETTE + BG * 4 + 2, $48
+	lda #WHITE
+	LDBC white
+	jsr pal_set
+	lda #YELLOW
+	LDBC yellow
+	jsr pal_set
+	lda #BG
+	LDBC dark_blue
+	jsr pal_set
 	SET8 VID_BACKDROP, BG
 
-	; DMA: the font from this program into VRAM
-	SET16 DMA_SRC, font8x8 & $1FFF
-	SET16 DMA_SRC_PAGE, font8x8 >> 13
-	SET16 DMA_DST, FONT_AT
-	SET16 DMA_DST_PAGE, PAGE_VRAM
-	SET16 DMA_SRC_STEP, 1
-	SET16 DMA_DST_STEP, 1
-	SET16 DMA_LEN, 95 * 8
-	SET8 DMA_LEN+2, 0
-	SET8 DMA_CTRL, 0
-	SET8 DMA_START, 1
-	jsr dma_wait
-
-	; DMA: clear the text map (64 x 32 tiles, 2 bytes each), filling with 0
-	SET16 DMA_DST, TEXT_MAP
-	SET16 DMA_DST_PAGE, PAGE_VRAM
-	SET16 DMA_LEN, 64 * 32 * 2
-	SET8 DMA_FILL, 0
-	SET8 DMA_CTRL, DMA_FILL_MODE
-	SET8 DMA_START, 1
-	jsr dma_wait
+	; The text layer: the SDK copies the font in and clears the map by DMA
+	jsr text_init
+	lda #0                      ; palette offset 0: index 1, white
+	jsr text_set_color
 
 	; DMA: the cursor, a yellow square with a white diagonal (a fill with a
 	; step of 9 bytes: one row down and one pixel right)
+	lda #0
+	LDBC CURSOR_AT
+	LDDD 64
+	LDEE YELLOW
+	jsr vram_fill
 	SET16 DMA_DST, CURSOR_AT & $1FFF   ; the offset is 13 bits: VRAM $2000
 	SET16 DMA_DST_PAGE, PAGE_VRAM + (CURSOR_AT >> 13) ; is page 1, offset 0
-	SET16 DMA_LEN, 64
-	SET8 DMA_FILL, YELLOW
-	SET8 DMA_START, 1
-	jsr dma_wait
-	SET16 DMA_DST, CURSOR_AT & $1FFF
 	SET16 DMA_DST_STEP, 9
-	SET16 DMA_LEN, 8
+	SET24 DMA_LEN, 8
 	SET8 DMA_FILL, 1
+	SET8 DMA_CTRL, DMA_FILL_MODE
 	SET8 DMA_START, 1
 	jsr dma_wait
+	SET16 DMA_DST_STEP, 1
 
 	TEXT title_text, 3, 8
 	TEXT starts_text, 7, 4
@@ -201,33 +149,27 @@ have_save:
 	TEXT help1_text, 15, 4
 	TEXT help2_text, 16, 4
 	TEXT help3_text, 17, 4
-	SET8 L0_CTRL, LAYER_1BPP|LAYER_MAPW64|LAYER_MAPH32
-	SET24 L0_MAP, TEXT_MAP
-	SET24 L0_TILES, FONT_AT
 
 	; Sprite 0: the cursor, above everything
-	SET16 SPRITES + SPR_GFX, CURSOR_AT / 32
-	SET8 SPRITES + SPR_ATTR, SPR_8BPP|SPR_W8|SPR_H8
-	SET8 SPRITES + SPR_PAL, $B0
+	SET16 R0, CURSOR_AT / 32
+	SET8 R1, SPR_8BPP|SPR_W8|SPR_H8
+	SET8 R2, SPR_ON|SPR_FRONT
+	LDBC 0
+	LD_POS
+	jsr spr_set
 	SET8 VID_CTRL, VID_L0|VID_SPRITES
 
 	; The NMI timer: every 10 ms
-	SET16 NMI_PERIOD, 10000
-	SET8 NMI_PERIOD+2, 0
-	SET8 NMI_CTRL, 1
-
-	lda MOUSE_X                 ; drop any movement from before
-	lda MOUSE_Y
-
-	SET8 IRQ_ENABLE, IRQ_FRAME
-	cli
-
-main:
-	hlt
-	lda frame_flag
-	jmpz main
+	LDBC nmi
+	LDDD 10000
 	lda #0
-	sta frame_flag
+	jsr nmi_start
+
+	jsr input_update            ; drop any mouse movement from before
+
+loop:
+	jsr wait_frame
+	jsr input_update
 	jsr move_cursor
 	jsr check_click
 	NUMBER SAVE_STARTS, 7, 20
@@ -235,12 +177,7 @@ main:
 	NUMBER secs, 10, 20
 	NUMBER pos_x, 11, 20
 	NUMBER pos_y, 11, 27
-	jmp main
-
-irq:
-	SET8 IRQ_STATUS, IRQ_FRAME  ; the only interrupt enabled
-	SET8 frame_flag, 1
-	rti
+	jmp loop
 
 ; Every 10 ms: count hundredths and seconds
 nmi:
@@ -248,82 +185,55 @@ nmi:
 	inc a
 	cpa #100
 	jpnz nmi_done
-	lda secs
-	add #1
-	sta secs
-	lda secs+1
-	adcz
-	sta secs+1
+	INC16 secs
 	lda #0
 nmi_done:
 	sta hund
-	rti
+	rts
 
 ; ---------------------------------------------------------------------------
 ; move_cursor: add the mouse's movement and the D-pad, keep it on screen,
 ; and put sprite 0 there
 ; ---------------------------------------------------------------------------
 move_cursor:
-	lda MOUSE_X                 ; the low byte first: it latches the high
+	lda mouse_dx
 	add pos_x
 	sta pos_x
-	lda MOUSE_X+1
+	lda mouse_dx+1
 	adc pos_x+1
 	sta pos_x+1
-	lda MOUSE_Y
+	lda mouse_dy
 	add pos_y
 	sta pos_y
-	lda MOUSE_Y+1
+	lda mouse_dy+1
 	adc pos_y+1
 	sta pos_y+1
 
-	lda JOY0_L                  ; the D-pad: 2 pixels a frame
+	lda joy_held                ; the D-pad: 2 pixels a frame
 	and #JOY_RIGHT
 	jmpz mc_left
-	lda pos_x
-	add #2
-	sta pos_x
-	lda pos_x+1
-	adcz
-	sta pos_x+1
+	ADD16 pos_x, 2
 mc_left:
-	lda JOY0_L
+	lda joy_held
 	and #JOY_LEFT
 	jmpz mc_down
-	lda pos_x
-	sub #2
-	sta pos_x
-	lda pos_x+1
-	sbcz
-	sta pos_x+1
+	ADD16 pos_x, -2 & $FFFF
 mc_down:
-	lda JOY0_L
+	lda joy_held
 	and #JOY_DOWN
 	jmpz mc_up
-	lda pos_y
-	add #2
-	sta pos_y
-	lda pos_y+1
-	adcz
-	sta pos_y+1
+	ADD16 pos_y, 2
 mc_up:
-	lda JOY0_L
+	lda joy_held
 	and #JOY_UP
 	jmpz mc_clamp
-	lda pos_y
-	sub #2
-	sta pos_y
-	lda pos_y+1
-	sbcz
-	sta pos_y+1
+	ADD16 pos_y, -2 & $FFFF
 
 mc_clamp:
 	lda pos_x+1                 ; X: below 0 -> 0, past MAX_X -> MAX_X
 	and #$80
 	jmpz mc_x_max
-	lda #0
-	sta pos_x
-	sta pos_x+1
+	SET16 pos_x, 0
 mc_x_max:
 	lda pos_x                   ; (no borrow from pos_x - (MAX_X + 1): too far)
 	sub #(MAX_X + 1).low
@@ -335,9 +245,7 @@ mc_y:
 	lda pos_y+1
 	and #$80
 	jmpz mc_y_max
-	lda #0
-	sta pos_y
-	sta pos_y+1
+	SET16 pos_y, 0
 mc_y_max:
 	lda pos_y
 	sub #(MAX_Y + 1).low
@@ -346,130 +254,36 @@ mc_y_max:
 	jmpc mc_put
 	SET16 pos_y, MAX_Y
 mc_put:
-	lda pos_x
-	sta SPRITES + SPR_X
-	lda pos_x+1
-	sta SPRITES + SPR_X + 1
-	lda pos_y
-	sta SPRITES + SPR_Y
-	lda pos_y+1
-	sta SPRITES + SPR_Y + 1
-	rts
+	LDBC 0
+	LD_POS
+	jmp spr_move
 
 ; ---------------------------------------------------------------------------
 ; check_click: count each new press of the left mouse button or A, in Save RAM
 ; ---------------------------------------------------------------------------
 check_click:
-	lda JOY0_L
+	lda joy_held
 	and #JOY_A
 	jmpz cc_mouse
 	lda #1
 cc_mouse:
-	ora MOUSE_BTN               ; bit 0: the left button
+	ora mouse_btn               ; bit 0: the left button
 	and #1
 	ldb a
 	xor prev_btn                ; a new press: now 1, before 0
 	and b
 	stb prev_btn
 	jmpz cc_done
-	lda SAVE_CLICKS
-	add #1
-	sta SAVE_CLICKS
-	lda SAVE_CLICKS+1
-	adcz
-	sta SAVE_CLICKS+1
+	INC16 SAVE_CLICKS
 cc_done:
-	rts
-
-; ---------------------------------------------------------------------------
-; print_num: num in decimal, 5 digits with leading spaces, at DD in the map
-; ---------------------------------------------------------------------------
-print_num:
-	LDBC powers
-	lda #0
-	sta digit
-pn_power:
-	lda #0
-	sta count_d
-pn_sub:
-	lda num                     ; num - power: no borrow, so count it
-	sub (bc)
-	sta low
-	inc bc                      ; (INC BC leaves the carry)
-	lda num+1
-	sbc (bc)
-	jmpc pn_less
-	sta num+1
-	lda low
-	sta num
-	dec bc
-	lda count_d
-	inc a
-	sta count_d
-	jmpr pn_sub
-pn_less:
-	inc bc                      ; BC: the next power
-	lda count_d
-	jpnz pn_digit
-	lda digit                   ; a 0 before any other digit is a space,
-	jpnz pn_zero
-	lda (bc)                    ; unless it is the last (the table ends with 0)
-	jmpz pn_zero
-	lda #0
-	jmpr pn_store
-pn_zero:
-	lda #'0' - $20
-	jmpr pn_store
-pn_digit:
-	add #'0' - $20
-	pha                         ; (not through B: BC is the table pointer)
-	lda #1
-	sta digit
-	pla
-pn_store:
-	sta (dd)
-	inc dd
-	lda #0
-	sta (dd)
-	inc dd
-	lda (bc)
-	jpnz pn_power
-	rts
-
-; ---------------------------------------------------------------------------
-; draw_text: the zero-terminated string at BC, at DD in the map
-; ---------------------------------------------------------------------------
-draw_text:
-	lda (bc)
-	jmpz dt_done
-	sub #$20                    ; the font starts at the space
-	sta (dd)
-	inc dd
-	lda #0
-	sta (dd)
-	inc dd
-	inc bc
-	jmpr draw_text
-dt_done:
-	rts
-
-; ---------------------------------------------------------------------------
-; dma_wait: until the DMA transfer is done
-; ---------------------------------------------------------------------------
-dma_wait:
-	lda DMA_START
-	and #DMA_BUSY
-	jpnz dma_wait
 	rts
 
 ; ---------------------------------------------------------------------------
 ; Data
 ; ---------------------------------------------------------------------------
-; (at a fixed address: the assembler shortens an immediate that is 0, so a table
-; whose address moved with the code could make the addresses never settle)
-.org $1000
-powers:      .word 10000, 1000, 100, 10, 1
-             .byte 0
+white:       .byte $FF, $FF, $FF
+yellow:      .byte $FF, $FF, $20
+dark_blue:   .byte $10, $18, $48
 title_text:  .byte "MiSTeRocket System Demo", 0
 starts_text: .byte "Times started:", 0
 clicks_text: .byte "Clicks saved:", 0
@@ -478,3 +292,5 @@ mouse_text:  .byte "Cursor X, Y:", 0
 help1_text:  .byte "Click (mouse or A) to count.", 0
 help2_text:  .byte "The counts are saved to the", 0
 help3_text:  .byte "SD card, and kept next time.", 0
+
+.include "sdk.asm"

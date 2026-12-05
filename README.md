@@ -37,10 +37,13 @@ r88asm -o game.R88 sdk/misterocket.inc game.asm sdk/font8x8.asm
 ## Emulator
 [emu](emu) has `mremu`, an emulator of the whole core for Linux, macOS and Windows, written in C with SDL2. Build it with `make` in `emu` (it needs SDL2), then run a program with `./mremu game.R88`. See [emu/README.md](emu/README.md) for its options, keys and accuracy.
 
+## Demos
+The demos below use the [SDK](sdk), so they also serve as examples of it.
+
 ## Hello, World! Demo
 [demo/hello.asm](demo/hello.asm) is a smoke test for a new build. It shows "Hello, World!" with its color cycling. Each new button press on any controller, or key press on the keyboard, changes the background color. A prebuilt `hello.R88` is attached to each [GitHub release](https://github.com/SlithyMatt/misterocket/releases); `.R88` binaries are not kept in the repository. To build it yourself, from the repository root:
 ```
-r88asm -o demo/hello.R88 sdk/misterocket.inc demo/hello.asm sdk/font8x8.asm
+r88asm -I sdk -o demo/hello.R88 demo/hello.asm
 ```
 or, in `sim`, run `make demo`.
 
@@ -57,21 +60,21 @@ Until a program is running, the core shows a test screen:
 The user LED is on while the CPU runs a program.
 
 ## Video Demo
-[demo/video.asm](demo/video.asm) shows off the phase 2 video hardware: a sunset with a sky gradient made by raster interrupts, far mountains and rippling water on a scrolling tile layer with a line scroll table, brick pillars on a faster layer of 16×16 tiles, a text layer, 32 bouncing ball sprites at every priority, and a rocket to fly with the D-pad. **A** (or **W** on the keyboard) turns the ripples on and off, and **Start** (or **H**) switches between 320×240 and 640×480. Build it with `r88asm -o demo/video.R88 sdk/misterocket.inc demo/video.asm sdk/font8x8.asm` (or `make demo` in `sim`) and load it like `hello.R88`.
+[demo/video.asm](demo/video.asm) shows off the phase 2 video hardware: a sunset with a sky gradient made by raster interrupts, far mountains and rippling water on a scrolling tile layer with a line scroll table, brick pillars on a faster layer of 16×16 tiles, a text layer, 32 bouncing ball sprites at every priority, and a rocket to fly with the D-pad. **A** (or **W** on the keyboard) turns the ripples on and off, and **Start** (or **H**) switches between 320×240 and 640×480. Build it with `r88asm -I sdk -o demo/video.R88 demo/video.asm` (or `make demo` in `sim`) and load it like `hello.R88`.
 
 ## Sound Demo
-[demo/audio.asm](demo/audio.asm) shows off the phase 3 audio hardware. It makes two samples in SDRAM at startup (a snare drum and one cycle of a bass), then plays a looping tune: an FM organ playing the chords, a PSG pulse melody and a noise hi-hat, a PCM bass line and a PCM snare. **A** (or **1** on the keyboard) plays a snare on another PCM channel, **B** (or **2**) rings an FM bell, **X** (or **3**) fires a PSG laser, and **Y** (or **4**) stops and starts the music. Build it with `r88asm -o demo/audio.R88 sdk/misterocket.inc demo/audio.asm sdk/font8x8.asm` (or `make demo` in `sim`) and load it like `hello.R88`.
+[demo/audio.asm](demo/audio.asm) shows off the phase 3 audio hardware. It makes two samples in SDRAM at startup (a snare drum and one cycle of a bass), then plays a looping tune: an FM organ playing the chords, a PSG pulse melody and a noise hi-hat, a PCM bass line and a PCM snare. **A** (or **1** on the keyboard) plays a snare on another PCM channel, **B** (or **2**) rings an FM bell, **X** (or **3**) fires a PSG laser, and **Y** (or **4**) stops and starts the music. Build it with `r88asm -I sdk -o demo/audio.R88 demo/audio.asm` (or `make demo` in `sim`) and load it like `hello.R88`.
 
 ## System Demo
-[demo/system.asm](demo/system.asm) shows off phase 4. It counts how many times it has been started, and how many times you click (the left mouse button, or **A**), in Save RAM, so the counts carry on the next time you load it. It shows the seconds since it started, counted by the NMI timer, and a cursor that follows the mouse or the D-pad. DMA loads its font, clears the screen and draws the cursor. Build it with `r88asm -o demo/system.R88 sdk/misterocket.inc demo/system.asm sdk/font8x8.asm` (or `make demo` in `sim`) and load it like `hello.R88`; its save file is `saves/MiSTeRocket/system.sav`.
+[demo/system.asm](demo/system.asm) shows off phase 4. It counts how many times it has been started, and how many times you click (the left mouse button, or **A**), in Save RAM, so the counts carry on the next time you load it. It shows the seconds since it started, counted by the NMI timer, and a cursor that follows the mouse or the D-pad. DMA loads its font, clears the screen and draws the cursor. Build it with `r88asm -I sdk -o demo/system.R88 demo/system.asm` (or `make demo` in `sim`) and load it like `hello.R88`; its save file is `saves/MiSTeRocket/system.sav`.
 
 ## Streaming Demo
 [demo/stream.asm](demo/stream.asm) shows off phase 5. It streams a picture from the data disk into the lower part of the screen, 2 KB at a time, while 448 snowflake sprites fall over it. DMA channel 0 copies each 4 blocks from the disk buffer to the bitmap, and DMA channel 1 copies the whole 512-entry sprite table from SDRAM every frame. **A** switches between scanning all 512 sprite entries and only the first 128, which leaves just the slowest, dimmest flakes. **B** switches the stream between paced (4 blocks a frame) and full speed, and the screen shows the speed in KB/s. It also counts how many times it has started, in the file.
 
-It needs its own data file of at least 81 KB. A core can't create files, so make an empty one on a PC first, for example `fsutil file createnew stream.DAT 1048576` on Windows or `truncate -s 1M stream.DAT` on Linux or macOS. Copy it to `games/MiSTeRocket`, and choose it with **Mount Data** in the OSD (MiSTer mounts it again whenever the core starts). The first time, the demo asks to set the file up: **Start** writes its picture to the first 81 KB. Build the demo with `r88asm -o demo/stream.R88 sdk/misterocket.inc demo/stream.asm sdk/font8x8.asm` (or `make demo` in `sim`) and load it like `hello.R88`.
+It needs its own data file of at least 81 KB. A core can't create files, so make an empty one on a PC first, for example `fsutil file createnew stream.DAT 1048576` on Windows or `truncate -s 1M stream.DAT` on Linux or macOS. Copy it to `games/MiSTeRocket`, and choose it with **Mount Data** in the OSD (MiSTer mounts it again whenever the core starts). The first time, the demo asks to set the file up: **Start** writes its picture to the first 81 KB. Build the demo with `r88asm -I sdk -o demo/stream.R88 demo/stream.asm` (or `make demo` in `sim`) and load it like `hello.R88`.
 
 ## Bring-up Test
-[demo/bringup.asm](demo/bringup.asm) checks the core one step at a time and shows how far it got as the color of the whole screen, without using the palette or VRAM. Build it with `r88asm -o demo/bringup.R88 sdk/misterocket.inc demo/bringup.asm` and load it like any program:
+[demo/bringup.asm](demo/bringup.asm) checks the core one step at a time and shows how far it got as the color of the whole screen, without using the palette or VRAM. Unlike the other demos, it doesn't use the SDK, so that it depends on as little of the core as possible. Build it with `r88asm -o demo/bringup.R88 sdk/misterocket.inc demo/bringup.asm` and load it like any program:
 
 | Color | Meaning |
 |---|---|

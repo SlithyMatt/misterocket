@@ -15,21 +15,27 @@
 ; The program makes its two samples itself when it starts, in SDRAM after
 ; the program, so the file holds no sound data.
 ;
-; Build from the repository root (the definitions first, the font last):
-;   r88asm -o demo/audio.R88 sdk/misterocket.inc demo/audio.asm sdk/font8x8.asm
+; Build from the repository root:
+;   r88asm -I sdk -o demo/audio.R88 demo/audio.asm
+;
+; It uses the SDK (sdk/README.md) for startup, the frame interrupt, the text
+; layer, input and the YM2151 (patches, notes and key codes), and sets the
+; PSG and PCM registers itself.
 ;
 ; Memory while running:
 ;   slot 0     $0000-$1FFF  this program
-;   slot 1     $2000-$3FFF  variables and the stack (SDRAM)
-;   slots 2-5  $4000-$BFFF  VRAM $00000-$07FFF: the text map, then the font
+;   slot 1     $2000-$3FFF  variables (SDRAM)
 ;   slot 6     $C000-$DFFF  SDRAM $10000-$11FFF while making the samples,
 ;                           then the VDP tables (palette at $C400)
 ;   SDRAM $10000: the snare; $11000: the bass cycle
 
+; The text layer: layer 0, a 64x32 map at VRAM $0000, the font at $1000
+TEXT_LAYER  = 0
+TEXT_MAP    = $0000
+TEXT_FONT   = $1000
+.include "sdk.inc"
+
 PALETTE     = $C400
-VRAM_CPU    = $4000
-TEXT_MAP    = $0000         ; layer 0: 64x32 map
-FONT_AT     = $1000         ; layer 0 tiles: the font, 1 bpp
 
 SNARE       = $010000       ; SDRAM addresses of the samples
 SNARE_LEN   = 4096
@@ -49,7 +55,6 @@ FLASH       = 3
 
 ; Variables
 VARS        = $2000
-frame_flag  = VARS          ; set by the frame interrupt
 step        = VARS+1        ; 16th note in the 4-bar loop, 0-63
 step_timer  = VARS+2        ; frames to the next step
 music_on    = VARS+3
@@ -57,94 +62,38 @@ env         = VARS+4        ; melody volume
 hat         = VARS+5        ; hi-hat volume
 laser_t     = VARS+6        ; frames of laser left
 laser_f     = VARS+7        ; 2 bytes: laser frequency
-prev_joy    = VARS+9        ; 2 bytes
-key_release = VARS+11
 flash       = VARS+12       ; frames of background flash left
-fm_ch       = VARS+13       ; fm_note: channel
-note        = VARS+14       ; fm_note: MIDI note
+fm_ch       = VARS+13       ; play_note: channel
+note        = VARS+14       ; play_note: MIDI note
 chord_i     = VARS+15
 ptr         = VARS+16       ; 2 bytes
 count       = VARS+18       ; 2 bytes
 mask        = VARS+20
 half        = VARS+21
 tmp         = VARS+22
-STACK_TOP   = $4000
-
-.macro LDBC value
-	ldb #(value).high
-	ldc #(value).low
-.endmacro
-
-.macro LDDD value
-	LDBC value
-	exd
-.endmacro
-
-.macro SET8 reg, value
-	lda #value
-	sta reg
-.endmacro
-
-.macro SET16 reg, value
-	lda #(value).low
-	sta reg
-	lda #(value).high
-	sta reg+1
-.endmacro
-
-.macro SET24 reg, value
-	SET16 reg, value
-	lda #(value) >> 16
-	sta reg+2
-.endmacro
 
 ; Write a YM2151 register
 .macro FM reg, value
-	ldb #reg
+	lda #reg
 	ldc #value
-	jsr fm_w
+	jsr fm_write
 .endmacro
 
 ; Draw a zero-terminated string at a tile row and column
 .macro TEXT string, trow, tcol
-	LDDD VRAM_CPU + TEXT_MAP + (trow) * 128 + (tcol) * 2
+	lda #tcol
+	ldc #trow
+	jsr text_at
 	LDBC string
-	jsr draw_text
+	jsr text_print
 .endmacro
 
-.org $0000
-start:
-	sei
-	lds STACK_TOP
-
-	lda #irq.low
-	sta VEC_IRQ
-	lda #irq.high
-	sta VEC_IRQ+1
-
-	lda #0                      ; slots 2-5: VRAM pages 0-3
-	sta MMU_SLOT2
-	lda #1
-	sta MMU_SLOT3
-	lda #2
-	sta MMU_SLOT4
-	lda #3
-	sta MMU_SLOT5
-	lda #PAGE_VRAM.high
-	sta MMU_SLOT2+1
-	sta MMU_SLOT3+1
-	sta MMU_SLOT4+1
-	sta MMU_SLOT5+1
-
+main:
 	lda #0                      ; SDRAM is not cleared, so set every variable
-	sta frame_flag
 	sta music_on
 	sta env
 	sta hat
 	sta laser_t
-	sta prev_joy
-	sta prev_joy+1
-	sta key_release
 	sta flash
 
 	jsr make_samples
@@ -167,10 +116,10 @@ start:
 	SET8 PALETTE + FLASH * 4 + 1, $28
 	SET8 PALETTE + FLASH * 4 + 2, $88
 	SET8 VID_BACKDROP, BG
-	LDDD VRAM_CPU + FONT_AT
-	LDBC font8x8
-	SET16 count, 95 * 8
-	jsr copy
+	jsr text_init               ; the font and a clear map, by DMA
+	lda #0                      ; text in palette offset 0: entry 1
+	jsr text_set_color
+	SET8 VID_CTRL, 0
 	TEXT title_text, 3, 9
 	TEXT music1_text, 7, 6
 	TEXT music2_text, 8, 6
@@ -179,44 +128,26 @@ start:
 	TEXT b_text, 14, 6
 	TEXT x_text, 15, 6
 	TEXT y_text, 16, 6
-	SET8 L0_CTRL, LAYER_1BPP|LAYER_MAPW64|LAYER_MAPH32
-	SET24 L0_MAP, TEXT_MAP
-	SET24 L0_TILES, FONT_AT
 	SET8 VID_CTRL, VID_L0
 
 	jsr init_sound
 	jsr music_start
 
-	lda #IRQ_FRAME
-	sta IRQ_ENABLE
-	cli
-
 ; Each frame: the controls, the envelopes and effects, then the music
-main:
-	hlt
-	lda frame_flag
-	jmpz main
-	lda #0
-	sta frame_flag
+loop:
+	jsr wait_frame
 	jsr read_controls
 	jsr update_sounds
 	lda music_on
-	jmpz main
+	jmpz loop
 	lda step_timer
 	dec a
 	sta step_timer
-	jpnz main
+	jpnz loop
 	lda #STEP_FRAMES
 	sta step_timer
 	jsr music_step
-	jmp main
-
-irq:
-	lda #IRQ_FRAME              ; the only interrupt enabled
-	sta IRQ_STATUS
-	lda #1
-	sta frame_flag
-	rti
+	jmp loop
 
 ; ---------------------------------------------------------------------------
 ; make_samples: the snare and the bass cycle, in SDRAM through slot 6
@@ -308,17 +239,17 @@ init_sound:
 
 	SET8 MIX_FM, $C0
 	lda #0                      ; organ on FM channels 0-2
-	LDDD organ_patch
-	jsr load_patch
+	LDBC organ_patch
+	jsr fm_patch
 	lda #1
-	LDDD organ_patch
-	jsr load_patch
+	LDBC organ_patch
+	jsr fm_patch
 	lda #2
-	LDDD organ_patch
-	jsr load_patch
+	LDBC organ_patch
+	jsr fm_patch
 	lda #BELL_CH                ; bell on channel 7
-	LDDD bell_patch
-	jsr load_patch
+	LDBC bell_patch
+	jsr fm_patch
 	rts
 
 ; ---------------------------------------------------------------------------
@@ -430,7 +361,7 @@ mu_chord_note:
 	stb ptr+1
 	lda chord_i
 	sta fm_ch
-	jsr fm_note
+	jsr play_note
 	lda chord_i
 	inc a
 	sta chord_i
@@ -532,72 +463,50 @@ us_bg:
 	rts
 
 ; ---------------------------------------------------------------------------
-; read_controls: buttons and keys
+; read_controls: buttons A, B, X, Y (or keys 1-4) pressed since the last frame
 ; ---------------------------------------------------------------------------
 read_controls:
-	lda prev_joy                ; buttons pressed since the last frame
-	xor #$FF
-	and JOY0_L
-	sta tmp
-	lda JOY0_L
-	sta prev_joy
-	lda tmp
+	jsr input_update
+	lda joy_pressed             ; buttons pressed since the last frame
 	and #JOY_A
 	jmpz rc_b
 	jsr sfx_snare
 rc_b:
-	lda tmp
+	lda joy_pressed
 	and #JOY_B
 	jmpz rc_x
 	jsr sfx_bell
 rc_x:
-	lda tmp
+	lda joy_pressed
 	and #JOY_X
 	jmpz rc_y
 	jsr sfx_laser
 rc_y:
-	lda tmp
+	lda joy_pressed
 	and #JOY_Y
 	jmpz rc_keys
 	jsr toggle_music
 rc_keys:
-	lda KBD_STATUS              ; every byte from the keyboard
-	and #1
+	jsr key_get                 ; every key pressed
 	jmpz rc_done
-	lda KBD_DATA
-	cpa #$F0                    ; release prefix
-	jpnz rc_not_release
-	sta key_release
-	jmpr rc_keys
-rc_not_release:
-	cpa #$E0                    ; extended-key prefix: ignore
-	jmpz rc_keys
-	ldb a
-	lda key_release
-	jpnz rc_released
-	lda b
-	cpa #$16                    ; 1
+	cpa #'1'
 	jpnz rc_not_1
 	jsr sfx_snare
 	jmpr rc_keys
 rc_not_1:
-	cpa #$1E                    ; 2
+	cpa #'2'
 	jpnz rc_not_2
 	jsr sfx_bell
 	jmpr rc_keys
 rc_not_2:
-	cpa #$26                    ; 3
+	cpa #'3'
 	jpnz rc_not_3
 	jsr sfx_laser
 	jmpr rc_keys
 rc_not_3:
-	cpa #$25                    ; 4
+	cpa #'4'
 	jpnz rc_keys
 	jsr toggle_music
-	jmpr rc_keys
-rc_released:
-	lda #0
-	sta key_release
 	jmpr rc_keys
 rc_done:
 	rts
@@ -614,7 +523,7 @@ sfx_bell:
 	sta fm_ch
 	lda #BELL_NOTE
 	sta note
-	jmp fm_note
+	jmp play_note
 
 sfx_laser:
 	lda #24
@@ -628,102 +537,18 @@ toggle_music:
 	jmp music_stop
 
 ; ---------------------------------------------------------------------------
-; FM
+; play_note: FM, `note` (MIDI) on channel `fm_ch`: key off, the key code, key on
 ; ---------------------------------------------------------------------------
-; fm_w: YM2151 register B = C, once it is not busy
-fm_w:
-	lda FM_STATUS
-	jmpn fm_w
-	stb FM_ADDR
-	stc FM_DATA
-	rts
-
-; fm_note: play `note` on channel `fm_ch`: key off, set the key code, key on
-; all four operators
-fm_note:
-	ldb #$08
-	ldc fm_ch
-	jsr fm_w
-	lda note                    ; C = fm_kc[note - FIRST_NOTE]
-	sub #FIRST_NOTE
-	add #fm_kc.low
-	ldc a
-	lda #fm_kc.high
-	adcz
-	ldb a
-	lda (bc)
+play_note:
+	lda note
+	jsr fm_kc
 	ldc a
 	lda fm_ch
-	add #$28
-	ldb a
-	jsr fm_w
-	lda fm_ch
-	ora #$78
-	ldc a
-	ldb #$08
-	jsr fm_w
-	rts
-
-; load_patch: the patch at DD on channel A. A patch is pairs of register
-; (for channel 0) and value, ending with 0.
-load_patch:
-	sta fm_ch
-lp_loop:
-	lda (dd)
-	jmpz lp_done
-	add fm_ch
-	ldb a
-	inc dd
-	lda (dd)
-	ldc a
-	inc dd
-	jsr fm_w
-	jmpr lp_loop
-lp_done:
-	rts
-
-; ---------------------------------------------------------------------------
-; copy: count bytes from BC to DD
-; draw_text: the zero-terminated string at BC onto the text map at DD
-; ---------------------------------------------------------------------------
-copy:
-	lda count
-	ora count+1
-	jmpz cp_done
-	lda (bc)
-	sta (dd)
-	inc bc
-	inc dd
-	lda count
-	sub #1
-	sta count
-	lda count+1
-	sbc #0
-	sta count+1
-	jmpr copy
-cp_done:
-	rts
-
-draw_text:
-	lda (bc)
-	jmpz dt_done
-	sub #$20                    ; the font starts at the space
-	sta (dd)
-	inc dd
-	lda #0
-	sta (dd)
-	inc dd
-	inc bc
-	jmpr draw_text
-dt_done:
-	rts
+	jmp fm_note
 
 ; ---------------------------------------------------------------------------
 ; Data
 ; ---------------------------------------------------------------------------
-; (at a fixed address: the assembler shortens an immediate that is 0, so a table
-; whose address moved with the code could make the addresses never settle)
-.org $1000
 title_text:  .byte "MiSTeRocket Sound Demo", 0
 music1_text: .byte "PSG: melody and hi-hat", 0
 music2_text: .byte "FM:  organ chords", 0
@@ -791,10 +616,5 @@ bass_pitch:                     ; PCM pitch for the 32-sample cycle: Hz * 32 * 4
 	.word $05D0, $0629, $0686, $06EA, $0753, $07C2, $0839, $08B6	; C#5-G#5
 	.word $093A, $09C7, $0A5C, $0AF9, $0BA0, $0C51, $0D0D, $0DD3	; A5-E6
 	.word $0EA6, $0F85, $1071, $116B, $1274, $138D, $14B7, $15F2	; F6-C7
-fm_kc:                          ; YM2151 key code: octave in bits 6-4, note in 3-0
-	.byte $1A, $1C, $1D, $1E, $20, $21, $22, $24, $25, $26, $28, $29	; A1-G#2
-	.byte $2A, $2C, $2D, $2E, $30, $31, $32, $34, $35, $36, $38, $39	; A2-G#3
-	.byte $3A, $3C, $3D, $3E, $40, $41, $42, $44, $45, $46, $48, $49	; A3-G#4
-	.byte $4A, $4C, $4D, $4E, $50, $51, $52, $54, $55, $56, $58, $59	; A4-G#5
-	.byte $5A, $5C, $5D, $5E, $60, $61, $62, $64, $65, $66, $68, $69	; A5-G#6
-	.byte $6A, $6C, $6D, $6E	; A6-C7
+
+.include "sdk.asm"

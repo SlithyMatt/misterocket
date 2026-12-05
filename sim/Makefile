@@ -32,6 +32,7 @@ JT51 := $(wildcard ../rtl/jt51/hdl/jt51*.v)
 RTL := ../rtl/mr_core.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv ../rtl/mr_input.sv ../rtl/mr_sdram.sv ../rtl/mr_apu.sv ../rtl/mr_dma.sv ../rtl/mr_save.sv ../rtl/mr_disk.sv $(JT51)
 HARNESS := harness.sv sdram_model.sv
 INC := ../sdk/misterocket.inc
+SDK := $(wildcard ../sdk/*.inc ../sdk/*.asm)
 
 .PHONY: all core hello bringup top vdp video apu audio p4 p5 system stream demo clean
 all: core hello
@@ -75,8 +76,8 @@ build/tb_p5.vvp: tb_p5.sv $(HARNESS) $(RTL) $(CPU)
 system: build/tb_system.vvp build/system.R88
 	vvp -n build/tb_system.vvp
 
-build/system.R88: ../demo/system.asm ../sdk/font8x8.asm $(INC) $(R88ASM)
-	$(R88ASM) -o $@ -l build/system.lst $(INC) ../demo/system.asm ../sdk/font8x8.asm
+build/system.R88: ../demo/system.asm $(SDK) $(R88ASM)
+	$(R88ASM) -I ../sdk -o $@ -l build/system.lst ../demo/system.asm
 
 build/tb_system.vvp: tb_system.sv $(HARNESS) $(RTL) $(CPU)
 	mkdir -p build
@@ -85,15 +86,15 @@ build/tb_system.vvp: tb_system.sv $(HARNESS) $(RTL) $(CPU)
 stream: build/tb_stream.vvp build/stream.R88
 	vvp -n build/tb_stream.vvp
 
-build/stream.R88: ../demo/stream.asm ../sdk/font8x8.asm $(INC) $(R88ASM)
-	$(R88ASM) -o $@ -l build/stream.lst $(INC) ../demo/stream.asm ../sdk/font8x8.asm
+build/stream.R88: ../demo/stream.asm $(SDK) $(R88ASM)
+	$(R88ASM) -I ../sdk -o $@ -l build/stream.lst ../demo/stream.asm
 
 build/tb_stream.vvp: tb_stream.sv $(HARNESS) $(RTL) $(CPU)
 	mkdir -p build
 	iverilog -g2012 -DSIMULATION -s tb_stream -o $@ tb_stream.sv $(HARNESS) $(RTL) $(CPU)
 
-build/hello.R88: ../demo/hello.asm ../sdk/font8x8.asm $(INC) $(R88ASM)
-	$(R88ASM) -o $@ -l build/hello.lst $(INC) ../demo/hello.asm ../sdk/font8x8.asm
+build/hello.R88: ../demo/hello.asm $(SDK) $(R88ASM)
+	$(R88ASM) -I ../sdk -o $@ -l build/hello.lst ../demo/hello.asm
 
 build/tb_core.vvp: tb_core.sv $(HARNESS) $(RTL) $(CPU)
 	mkdir -p build
@@ -130,8 +131,8 @@ build/tb_hello.vvp: tb_hello.sv $(HARNESS) $(RTL) $(CPU)
 video: build/tb_video.vvp build/video.R88
 	vvp -n build/tb_video.vvp
 
-build/video.R88: ../demo/video.asm ../sdk/font8x8.asm $(INC) $(R88ASM)
-	$(R88ASM) -o $@ -l build/video.lst $(INC) ../demo/video.asm ../sdk/font8x8.asm
+build/video.R88: ../demo/video.asm $(SDK) $(R88ASM)
+	$(R88ASM) -I ../sdk -o $@ -l build/video.lst ../demo/video.asm
 
 build/tb_video.vvp: tb_video.sv $(HARNESS) $(RTL) $(CPU)
 	mkdir -p build
@@ -147,8 +148,8 @@ build/tb_apu.vvp: tb_apu.sv ../rtl/mr_apu.sv $(JT51)
 audio: build/tb_audio.vvp build/audio.R88
 	vvp -n build/tb_audio.vvp
 
-build/audio.R88: ../demo/audio.asm ../sdk/font8x8.asm $(INC) $(R88ASM)
-	$(R88ASM) -o $@ -l build/audio.lst $(INC) ../demo/audio.asm ../sdk/font8x8.asm
+build/audio.R88: ../demo/audio.asm $(SDK) $(R88ASM)
+	$(R88ASM) -I ../sdk -o $@ -l build/audio.lst ../demo/audio.asm
 
 build/tb_audio.vvp: tb_audio.sv $(HARNESS) $(RTL) $(CPU)
 	mkdir -p build

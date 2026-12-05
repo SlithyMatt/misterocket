@@ -14,14 +14,28 @@
 ; A (or W on the keyboard) turns the ripples on and off, and Start (or H)
 ; switches between 320x240 and 640x480. 640x480 shows more of the same maps.
 ;
-; Build from the repository root (the definitions first, the font last):
-;   r88asm -o demo/video.R88 sdk/misterocket.inc demo/video.asm sdk/font8x8.asm
+; Build from the repository root:
+;   r88asm -I sdk -o demo/video.R88 demo/video.asm
+;
+; It uses the SDK (sdk/README.md) for startup, interrupts, the text layer, DMA
+; copies and input, and writes the sprite table and VRAM itself, through
+; slots it maps, to move 33 sprites in the vertical blank.
 ;
 ; Memory while running:
 ;   slot 0     $0000-$1FFF  this program
-;   slot 1     $2000-$3FFF  variables and the stack (SDRAM)
+;   slot 1     $2000-$3FFF  variables (SDRAM)
 ;   slots 2-5  $4000-$BFFF  VRAM $00000-$07FFF, at CPU address VRAM + $4000
 ;   slot 6     $C000-$DFFF  VDP tables: sprites at $C000, palette at $C400
+;                           (also the SDK's window, which puts it back)
+
+; The SDK: the text layer is layer 2, a 64x64 map at VRAM 0 with the font at
+; $5000; the raster handler is quick, so the dispatcher needn't save R0-R7
+TEXT_LAYER  = 2
+TEXT_MAP    = $0000
+TEXT_MAP_H  = 64
+TEXT_FONT   = $5000
+SDK_IRQ_SAVE = 0
+.include "sdk.inc"
 
 SPRITES     = $C000         ; sprite n at SPRITES + 8n
 PALETTE     = $C400         ; entry n at PALETTE + 4n: red, green, blue
@@ -68,7 +82,6 @@ NBALLS      = 32
 ; Variables
 VARS        = $2000
 frame       = VARS          ; 2 bytes: frames since the start
-frame_flag  = VARS+2        ; set by the frame interrupt
 band        = VARS+3        ; sky band being shown
 step        = VARS+4        ; lines per band
 next_line   = VARS+5        ; 2 bytes: line of the next raster interrupt
@@ -76,8 +89,6 @@ hires_req   = VARS+7        ; VID_HIRES or 0: the mode wanted
 wave_on     = VARS+8        ; LAYER_LSCROLL or 0
 max_x       = VARS+9        ; 2 bytes: largest sprite X in this mode
 max_y       = VARS+11       ; 2 bytes
-prev_joy    = VARS+13       ; 2 bytes: JOY0_L and JOY0_H last frame
-key_release = VARS+15       ; non-zero after $F0: the next key is a release
 count       = VARS+16       ; 2 bytes
 tmp         = VARS+18
 tmp2        = VARS+19
@@ -95,65 +106,25 @@ red         = VARS+36
 green       = VARS+37
 blue        = VARS+38
 BALLS       = $2100         ; per ball: x (2), y (2), dx, dy
-STACK_TOP   = $4000
 
-; BC = value
-.macro LDBC value
-	ldb #(value).high
-	ldc #(value).low
-.endmacro
-
-; DD = value (BC is lost)
-.macro LDDD value
-	LDBC value
-	exd
-.endmacro
-
-; Copy len bytes from src to dst
+; Copy len bytes from src to dst (CPU addresses), by DMA
 .macro COPY src, dst, len
-	LDDD dst
-	LDBC src
-	lda #(len).low
-	sta count
-	lda #(len).high
-	sta count+1
-	jsr copy
-.endmacro
-
-; Write a 1-, 2- or 3-byte register
-.macro SET8 reg, value
-	lda #value
-	sta reg
-.endmacro
-.macro SET16 reg, value
-	lda #(value).low
-	sta reg
-	lda #(value).high
-	sta reg+1
-.endmacro
-.macro SET24 reg, value
-	SET16 reg, value
-	lda #(value) >> 16
-	sta reg+2
+	LDBC dst
+	LDDD src
+	LDEE len
+	jsr mem_copy
 .endmacro
 
 ; Draw a zero-terminated string on the text layer at a tile row and column
 .macro TEXT string, trow, tcol
-	LDDD VRAM_CPU + TEXT_MAP + (trow) * 128 + (tcol) * 2
+	lda #tcol
+	ldc #trow
+	jsr text_at
 	LDBC string
-	jsr draw_text
+	jsr text_print
 .endmacro
 
-.org $0000
-start:
-	sei
-	lds STACK_TOP
-
-	lda #irq.low
-	sta VEC_IRQ
-	lda #irq.high
-	sta VEC_IRQ+1
-
+main:
 	lda #0                      ; slots 2-5: VRAM pages 0-3
 	sta MMU_SLOT2
 	lda #1
@@ -177,22 +148,22 @@ start:
 	lda #0                      ; SDRAM is not cleared, so set every variable
 	sta frame
 	sta frame+1
-	sta frame_flag
 	sta hires_req
-	sta prev_joy
-	sta prev_joy+1
-	sta key_release
 	sta phase
 	lda #LAYER_LSCROLL
 	sta wave_on
 
-	; Colors
+	jsr text_init               ; the font, a clear text map, layer 2 on
+	lda #TEXT_PAL               ; text in entry 1
+	jsr text_set_color
+	SET8 VID_CTRL, 0            ; (still just the backdrop)
+
+	; Colors (after text_init, which sets entry 241, here a sky color)
 	LDBC colors
 	jsr set_colors
 	jsr make_sky
 
 	; Graphics (VRAM starts cleared, so tile 0 of each layer is blank)
-	COPY font8x8, VRAM_CPU + FONT_AT, 95 * 8
 	COPY scene_tiles, VRAM_CPU + L0_TILES_AT + 32, 3 * 32
 	COPY brick_tile, VRAM_CPU + L1_TILES_AT + 128, 2 * 128
 	COPY ball_gfx, VRAM_CPU + SPR_GFX_AT, 2 * 128
@@ -215,43 +186,31 @@ start:
 	SET8 L1_CTRL, LAYER_4BPP|LAYER_TILE16|LAYER_MAPW64|LAYER_MAPH32
 	SET24 L1_MAP, L1_MAP_AT
 	SET24 L1_TILES, L1_TILES_AT
-	SET8 L2_CTRL, LAYER_1BPP|LAYER_MAPW64|LAYER_MAPH64
-	SET24 L2_MAP, TEXT_MAP
-	SET24 L2_TILES, FONT_AT
 
 	jsr init_sprites
 	jsr set_mode
 
 	lda #ALL_LAYERS
 	sta VID_CTRL
-	lda #IRQ_FRAME|IRQ_RASTER
-	sta IRQ_ENABLE
-	cli
+	IRQ_SET IRQB_RASTER, on_raster
+	IRQ_SET IRQB_FRAME, on_frame
 
 ; Each frame, in the vertical blank: move the sprites, scroll, read the
 ; controls, then make the next ripples
-main:
-	hlt
-	lda frame_flag
-	jmpz main
-	lda #0
-	sta frame_flag
+loop:
+	jsr wait_frame
 	jsr move_balls              ; the sprite table first, before the picture starts
 	jsr move_rocket
 	jsr scroll
 	jsr read_controls
 	jsr make_ripples
-	jmp main
+	jmp loop
 
 ; ---------------------------------------------------------------------------
-; Interrupts (the CPU saves and restores A, B, C and the flags)
+; Interrupt handlers, called by the SDK's dispatcher (which acknowledges the
+; interrupt)
 ; ---------------------------------------------------------------------------
-irq:
-	lda IRQ_STATUS
-	and #IRQ_RASTER
-	jmpz irq_frame
-	lda #IRQ_RASTER             ; raster: the next sky band
-	sta IRQ_STATUS
+on_raster:                      ; the next sky band
 	lda band
 	inc a
 	sta band
@@ -260,7 +219,7 @@ irq:
 	sta VID_BACKDROP            ; shown from 2 lines after this one
 	lda b
 	cpa #NBANDS-1
-	jmpc irq_frame              ; that was the last band
+	jmpc or_done                ; that was the last band
 	lda next_line
 	add step
 	sta next_line
@@ -269,29 +228,15 @@ irq:
 	adcz
 	sta next_line+1
 	sta VID_IRQ_LINE+1
+or_done:
+	rts
 
-irq_frame:
-	lda IRQ_STATUS
-	and #IRQ_FRAME
-	jmpz irq_done
-	lda #IRQ_FRAME              ; frame: the start of the vertical blank
-	sta IRQ_STATUS
-	lda frame
-	inc a
-	sta frame
-	jpnz irq_f1
-	lda frame+1
-	inc a
-	sta frame+1
-irq_f1:
-	lda #1
-	sta frame_flag
+on_frame:                       ; the start of the vertical blank
+	INC16 frame
 	lda hires_req               ; the mode changes when the next frame starts
 	ora #ALL_LAYERS
 	sta VID_CTRL
-	jsr set_mode
-irq_done:
-	rti
+	jmp set_mode
 
 ; ---------------------------------------------------------------------------
 ; set_mode: the settings that depend on the mode in hires_req, and the first
@@ -571,55 +516,28 @@ scroll:
 ; read_controls: A or W toggles the ripples, Start or H the mode
 ; ---------------------------------------------------------------------------
 read_controls:
-	lda prev_joy                ; buttons pressed since the last frame
-	xor #$FF
-	and JOY0_L
-	sta tmp
-	lda prev_joy+1
-	xor #$FF
-	and JOY0_H
-	sta tmp2
-	lda JOY0_L
-	sta prev_joy
-	lda JOY0_H
-	sta prev_joy+1
-	lda tmp
+	jsr input_update
+	lda joy_pressed             ; buttons pressed since the last frame
 	and #JOY_A
 	jmpz rc_start
 	jsr toggle_ripples
 rc_start:
-	lda tmp2
+	lda joy_pressed+1
 	and #JOY_START
 	jmpz rc_keys
 	jsr toggle_mode
 rc_keys:
-	lda KBD_STATUS              ; every byte from the keyboard
-	and #1
+	jsr key_get                 ; every key pressed
 	jmpz rc_done
-	lda KBD_DATA
-	cpa #$F0                    ; release prefix
-	jpnz rc_not_release
-	sta key_release
-	jmpr rc_keys
-rc_not_release:
-	cpa #$E0                    ; extended-key prefix: ignore
-	jmpz rc_keys
-	ldb a
-	lda key_release
-	jpnz rc_released
-	lda b
-	cpa #$1D                    ; W
+	ora #$20                    ; (lower case)
+	cpa #'w'
 	jpnz rc_not_w
 	jsr toggle_ripples
 	jmpr rc_keys
 rc_not_w:
-	cpa #$33                    ; H
+	cpa #'h'
 	jpnz rc_keys
 	jsr toggle_mode
-	jmpr rc_keys
-rc_released:
-	lda #0
-	sta key_release
 	jmpr rc_keys
 rc_done:
 	rts
@@ -974,44 +892,6 @@ sco_done:
 	rts
 
 ; ---------------------------------------------------------------------------
-; copy: count bytes from BC to DD
-; ---------------------------------------------------------------------------
-copy:
-	lda count
-	ora count+1
-	jmpz cp_done
-	lda (bc)
-	sta (dd)
-	inc bc
-	inc dd
-	lda count
-	sub #1
-	sta count
-	lda count+1
-	sbc #0
-	sta count+1
-	jmpr copy
-cp_done:
-	rts
-
-; ---------------------------------------------------------------------------
-; draw_text: the zero-terminated string at BC onto the text map at DD
-; ---------------------------------------------------------------------------
-draw_text:
-	lda (bc)
-	jmpz dt_done
-	sub #$20                    ; the font starts at the space
-	sta (dd)
-	inc dd
-	lda #0
-	sta (dd)
-	inc dd
-	inc bc
-	jmpr draw_text
-dt_done:
-	rts
-
-; ---------------------------------------------------------------------------
 ; Data
 ; ---------------------------------------------------------------------------
 title_text: .byte "MiSTeRocket Video Demo", 0
@@ -1174,3 +1054,5 @@ rocket_gfx:                     ; 1 body, 2 red, 3 window, 4-5 flame, 6 shadow
 	.byte $00, $00, $62, $22, $00, $00, $00, $00	; ....6222........
 	.byte $00, $00, $22, $20, $00, $00, $00, $00	; ....222.........
 	.byte $00, $00, $00, $00, $00, $00, $00, $00	; ................
+
+.include "sdk.asm"

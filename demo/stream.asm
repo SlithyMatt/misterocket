@@ -22,13 +22,18 @@
 ;     full speed (each read starts as the last one ends), and the demo shows
 ;     the speed.
 ;
-; Build from the repository root (the definitions first, the font last):
-;   r88asm -o demo/stream.R88 sdk/misterocket.inc demo/stream.asm sdk/font8x8.asm
+; Build from the repository root:
+;   r88asm -I sdk -o demo/stream.R88 demo/stream.asm
+;
+; It uses the SDK (sdk/README.md) for startup, interrupts, the text layer and
+; input. It runs both DMA channels itself (channel 0 from the disk interrupt,
+; without waiting), so once streaming starts it doesn't call the SDK's DMA
+; routines. Its variables stay at $2000, where sim/tb_stream.sv reads them.
 ;
 ; Memory while running:
 ;   slot 0     $0000-$1FFF  this program
-;   slot 1     $2000-$3FFF  variables, the sprite table copy ($2400-$33FF) and
-;                           the stack (SDRAM)
+;   slot 1     $2000-$3FFF  variables and the sprite table copy ($2400-$33FF)
+;                           (SDRAM)
 ;   slot 2     $4000-$5FFF  VRAM $0000-$1FFF: the text map, the font, the
 ;                           snowflakes
 ;   slot 3     $6000-$7FFF  the VDP tables (palette at $6400)
@@ -38,12 +43,17 @@
 ; Disk buffer: blocks 0-3 and 4-7 take turns for the stream, block 16 holds
 ; block 0 of the file, and all 32 are used to set the file up.
 
+; The text layer: layer 1, a 64x32 map at VRAM $0000, the font at $1000
+TEXT_LAYER  = 1
+TEXT_MAP    = $0000
+TEXT_FONT   = $1000
+SDK_IRQ_SAVE = 0            ; the disk handler doesn't use R0-R7: answer sooner
+.include "sdk.inc"
+
 VRAM_CPU    = $4000
 PALETTE     = $6400
 BUF_CPU     = $8000
 HEADER      = $A000         ; buffer block 16
-TEXT_MAP    = $0000
-FONT_AT     = $1000
 FLAKES_AT   = $2000
 BITMAP_AT   = $4000
 WINDOW_AT   = BITMAP_AT + 80 * 320  ; $A400: page $8005, offset $0400
@@ -61,7 +71,6 @@ BRIGHT      = 5
 
 ; Variables
 VARS        = $2000
-frame_flag  = VARS          ; set by the frame interrupt
 state       = VARS+1        ; 0 no file, 1 not set up, 2 streaming, 3 can't use it
 shown       = VARS+2        ; the state the status text shows
 ready       = VARS+3        ; streaming: the next read can start
@@ -79,8 +88,6 @@ speed       = VARS+17       ; 2 bytes: KB/s
 starts      = VARS+19       ; 2 bytes: times started (from the file)
 size16      = VARS+21       ; 2 bytes: the file's size in blocks (65535 at most)
 dstat       = VARS+23       ; DISK_STATUS when the file was opened
-prev_btn    = VARS+24       ; JOY0_L last frame
-prev_btnh   = VARS+25       ; JOY0_H last frame
 go          = VARS+26       ; START pressed
 scan512     = VARS+27       ; scanning all 512 sprite entries
 n           = VARS+28       ; a loop count
@@ -92,39 +99,6 @@ glba        = VARS+35       ; setting up: the next block written
 gerr        = VARS+36       ; setting up: a write failed
 errmsg      = VARS+37       ; 2 bytes: state 3's message
 rtmp        = VARS+44       ; 2 bytes: rand's copy of rnd
-num         = VARS+39       ; 2 bytes: print_num's value
-digit       = VARS+41       ; print_num: a digit has been printed
-count_d     = VARS+42       ; print_num: this digit
-low         = VARS+43       ; print_num: the low byte of a difference
-STACK_TOP   = $4000
-
-.macro LDBC value
-	ldb #(value).high
-	ldc #(value).low
-.endmacro
-
-.macro LDDD value
-	LDBC value
-	exd
-.endmacro
-
-.macro SET8 reg, value
-	lda #value
-	sta reg
-.endmacro
-
-.macro SET16 reg, value
-	lda #(value).low
-	sta reg
-	lda #(value).high
-	sta reg+1
-.endmacro
-
-.macro SET24 reg, value
-	SET16 reg, value
-	lda #(value) >> 16
-	sta reg+2
-.endmacro
 
 ; DMA channel 0: copy len bytes, and wait
 .macro COPY spage, soff, dpage, doff, len
@@ -160,28 +134,24 @@ STACK_TOP   = $4000
 
 ; Draw a zero-terminated string at a tile row and column
 .macro TEXT string, trow, tcol
-	LDDD VRAM_CPU + TEXT_MAP + (trow) * 128 + (tcol) * 2
+	lda #tcol
+	ldc #trow
+	jsr text_at
 	LDBC string
-	jsr draw_text
+	jsr text_print
 .endmacro
 
-; Print a 16-bit variable in decimal at a tile row and column
+; Print a 16-bit variable in decimal, 5 characters wide, at a row and column
 .macro NUMBER var, trow, tcol
-	lda var
-	sta num
-	lda var+1
-	sta num+1
-	LDDD VRAM_CPU + TEXT_MAP + (trow) * 128 + (tcol) * 2
-	jsr print_num
+	lda #tcol
+	ldc #trow
+	jsr text_at
+	LDBC_M var
+	lda #5
+	jsr text_dec16w
 .endmacro
 
-.org $0000
-start:
-	sei
-	lds STACK_TOP
-
-	SET16 VEC_IRQ, irq
-
+main:
 	SET16 MMU_SLOT1, PAGE_SDRAM+1
 	SET16 MMU_SLOT2, PAGE_VRAM
 	SET16 MMU_SLOT3, PAGE_VDP_TABLES
@@ -189,16 +159,19 @@ start:
 	SET16 MMU_SLOT5, PAGE_DISK+1
 
 	lda #0                      ; SDRAM is not cleared, so set every variable
-	sta frame_flag
 	sta state
 	sta ready
 	sta fast
-	sta prev_btn
-	sta prev_btnh
 	sta go
 	SET8 shown, $FF             ; draw the status text
 	SET8 scan512, 1
 	SET16 rnd, $ACE1
+
+	; The text layer: the font and a clear map, by DMA (before the rainbow:
+	; text_init sets palette entry 241)
+	jsr text_init
+	lda #0                      ; text in palette offset 0: entry 1
+	jsr text_set_color
 
 	; The palette: text, backdrop and snowflakes, then a rainbow at 128-255
 	SET8 VID_CTRL, 0
@@ -221,22 +194,14 @@ start:
 	SET8 VID_BACKDROP, BG
 	COPY rainbow >> 13, rainbow & $1FFF, PAGE_VDP_TABLES, $0400 + 128 * 4, 128 * 4
 
-	; VRAM: the font, the snowflakes, an empty text map and bitmap
-	COPY font8x8 >> 13, font8x8 & $1FFF, PAGE_VRAM, FONT_AT, 95 * 8
+	; VRAM: the snowflakes and an empty bitmap
 	COPY flakes >> 13, flakes & $1FFF, PAGE_VRAM + (FLAKES_AT >> 13), FLAKES_AT & $1FFF, 3 * 64
-	FILL PAGE_VRAM, TEXT_MAP, 64 * 32 * 2, 0
 	FILL PAGE_VRAM + (BITMAP_AT >> 13), BITMAP_AT & $1FFF, 320 * 240, 0
 
 	; Layer 0: the bitmap. Layer 1: the text, over it.
 	SET8 L0_CTRL, LAYER_8BPP + LAYER_BITMAP
 	SET8 L0_OPT, 0
 	SET24 L0_MAP, BITMAP_AT
-	SET8 L1_CTRL, LAYER_1BPP + LAYER_MAPW64 + LAYER_MAPH32
-	SET8 L1_CTRL + 1, 0
-	SET24 L1_CTRL + 2, TEXT_MAP
-	SET24 L1_CTRL + 5, FONT_AT
-	SET16 L1_CTRL + 8, 0
-	SET16 L1_CTRL + 10, 0
 
 	; The snow, in the sprite table's copy in SDRAM: 150 slow dim flakes,
 	; 150 faster ones and 148 fast bright ones, then 64 entries off
@@ -257,15 +222,11 @@ start:
 	TEXT scan_text, 8, 1
 	SET8 VID_CTRL, VID_L0 + VID_L1 + VID_SPRITES
 
-	SET8 IRQ_STATUS, $FF
-	SET8 IRQ_ENABLE, IRQ_FRAME + IRQ_DISK
-	cli
+	SET8 IRQ_STATUS, IRQ_DISK
+	IRQ_SET IRQB_DISK, on_disk
 
-main:
-	hlt
-	lda frame_flag
-	jmpz main
-	SET8 frame_flag, 0
+loop:
+	jsr wait_frame
 	jsr snow
 	jsr buttons
 
@@ -308,19 +269,10 @@ m_lost:
 	SET8 state, 0
 m_text:
 	jsr draw_status
-	jmp main
+	jmp loop
 
-irq:
-	lda IRQ_STATUS
-	and #IRQ_FRAME
-	jmpz irq_disk
-	SET8 IRQ_STATUS, IRQ_FRAME
-	SET8 frame_flag, 1
-irq_disk:
-	lda IRQ_STATUS
-	and #IRQ_DISK
-	jmpz irq_done
-	SET8 IRQ_STATUS, IRQ_DISK
+; The disk interrupt (from the SDK's dispatcher, which acknowledges it)
+on_disk:
 	lda state                   ; only the stream's reads are handled here
 	cpa #2
 	jpnz irq_done
@@ -329,7 +281,7 @@ irq_disk:
 	jmpz irq_chunk
 	SET8 state, 0               ; the file has gone or changed: look again
 irq_done:
-	rti
+	rts
 
 ; 4 blocks have arrived: copy them to the bitmap, and start the next read
 irq_chunk:
@@ -403,11 +355,10 @@ ic_lba_ok:
 
 	lda fast
 	jmpz ic_paced
-	jsr start_read              ; full speed: straight away
-	rti
+	jmp start_read              ; full speed: straight away
 ic_paced:
 	SET8 ready, 1               ; paced: at the next frame
-	rti
+	rts
 
 ; The window's first chunk: the top of its 160 lines
 window_start:
@@ -824,12 +775,8 @@ rand:
 ; START sets the file up
 ; ---------------------------------------------------------------------------
 buttons:
-	lda JOY0_L                  ; new presses: now 1, before 0
-	ldb a
-	xor prev_btn
-	and b
-	stb prev_btn
-	sta tmp
+	jsr input_update
+	lda joy_pressed
 	and #JOY_A
 	jmpz bt_b
 	lda scan512
@@ -837,18 +784,14 @@ buttons:
 	sta scan512
 	jsr set_scan
 bt_b:
-	lda tmp
+	lda joy_pressed
 	and #JOY_B
 	jmpz bt_start
 	lda fast
 	xor #1
 	sta fast
 bt_start:
-	lda JOY0_H
-	ldb a
-	xor prev_btnh
-	and b
-	stb prev_btnh
+	lda joy_pressed+1
 	and #JOY_START
 	jmpz bt_done
 	SET8 go, 1
@@ -892,14 +835,11 @@ ds_not0:
 ds_not1:
 	cpa #2
 	jmpz ds_stream
-	lda errmsg                  ; can't use it: why
-	ldc a
-	lda errmsg+1
-	ldb a
-	exd
-	LDBC VRAM_CPU + TEXT_MAP + 4 * 128 + 1 * 2
-	exd
-	jsr draw_text
+	lda #1                      ; can't use it: why
+	ldc #4
+	jsr text_at
+	LDBC_M errmsg
+	jsr text_print
 	jmp ds_numbers
 ds_stream:
 	lda dstat
@@ -958,97 +898,8 @@ cl_loop:
 	rts
 
 ; ---------------------------------------------------------------------------
-; print_num: num in decimal, 5 digits with leading spaces, at DD in the map
-; ---------------------------------------------------------------------------
-print_num:
-	LDBC powers
-	lda #0
-	sta digit
-pn_power:
-	lda #0
-	sta count_d
-pn_sub:
-	lda num                     ; num - power: no borrow, so count it
-	sub (bc)
-	sta low
-	inc bc                      ; (INC BC leaves the carry)
-	lda num+1
-	sbc (bc)
-	jmpc pn_less
-	sta num+1
-	lda low
-	sta num
-	dec bc
-	lda count_d
-	inc a
-	sta count_d
-	jmpr pn_sub
-pn_less:
-	inc bc                      ; BC: the next power
-	lda count_d
-	jpnz pn_digit
-	lda digit                   ; a 0 before any other digit is a space,
-	jpnz pn_zero
-	lda (bc)                    ; unless it is the last (the table ends with 0)
-	jmpz pn_zero
-	lda #0
-	jmpr pn_store
-pn_zero:
-	lda #'0' - $20
-	jmpr pn_store
-pn_digit:
-	add #'0' - $20
-	pha                         ; (not through B: BC is the table pointer)
-	lda #1
-	sta digit
-	pla
-pn_store:
-	sta (dd)
-	inc dd
-	lda #0
-	sta (dd)
-	inc dd
-	lda (bc)
-	jpnz pn_power
-	rts
-
-; ---------------------------------------------------------------------------
-; draw_text: the zero-terminated string at BC, at DD in the map
-; ---------------------------------------------------------------------------
-draw_text:
-	lda (bc)
-	jmpz dt_done
-	sub #$20                    ; the font starts at the space
-	sta (dd)
-	inc dd
-	lda #0
-	sta (dd)
-	inc dd
-	inc bc
-	jmpr draw_text
-dt_done:
-	rts
-
-dma_wait:
-	lda DMA_START
-	and #DMA_BUSY
-	jpnz dma_wait
-	rts
-
-disk_wait:
-	lda DISK_CMD
-	and #DISK_BUSY
-	jpnz disk_wait
-	rts
-
-; ---------------------------------------------------------------------------
 ; Data
 ; ---------------------------------------------------------------------------
-; (at a fixed address: the assembler shortens an immediate that is 0, so a table
-; whose address moved with the code could make the addresses never settle)
-.org $1400
-powers:        .word 10000, 1000, 100, 10, 1
-               .byte 0
 signature:     .byte "MRSTREAM", 0
 title_text:    .byte "MiSTeRocket Streaming Demo", 0
 scan_text:     .byte "Sprite entries scanned (A):", 0
@@ -1133,3 +984,5 @@ rainbow:
 	.byte 255,38,160,0, 255,38,150,0, 255,38,140,0, 255,38,130,0
 	.byte 255,38,120,0, 255,38,109,0, 255,38,99,0, 255,38,89,0
 	.byte 255,38,79,0, 255,38,69,0, 255,38,59,0, 255,38,48,0
+
+.include "sdk.asm"
