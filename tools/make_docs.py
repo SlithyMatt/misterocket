@@ -2,10 +2,11 @@
 
     python3 tools/make_docs.py OUTPUT_DIR
 
-Converts the READMEs and docs of this repository and of its ROCKET88 and jt51
-submodules (Markdown) to PDFs in OUTPUT_DIR, keeping their paths
-(OUTPUT_DIR/sdk/README.pdf, OUTPUT_DIR/rtl/rocket88/doc/add.pdf, ...), and
-copies the PDFs that the submodules already have. Images are embedded. A link
+Converts the READMEs and docs of this repository and of its jt51 submodule
+(Markdown) to PDFs in OUTPUT_DIR, keeping their paths (OUTPUT_DIR/sdk/README.pdf,
+OUTPUT_DIR/rtl/jt51/README.pdf, ...), and copies the PDFs that jt51 already
+has. ROCKET88's docs go in one PDF instead, its datasheet: see
+make_datasheet.py. Images are embedded. A link
 to another file (another document or a source file) goes to that file on
 GitHub, at the commit being documented, since a PDF can't keep a relative
 link; a link to a heading in the same document stays in the PDF.
@@ -34,11 +35,9 @@ REPOS = [
 DOCS = [
     "README.md", "docs/ARCHITECTURE.md", "docs/IO.md", "sdk/README.md", "emu/README.md",
     "examples/klondike/README.md",
-    "rtl/rocket88/README.md", "rtl/rocket88/tools/r88asm/README.md",
-    "rtl/rocket88/verilog/system/README.md",
     "rtl/jt51/README.md",
 ]
-DOC_DIRS = ["rtl/rocket88/doc"]
+DOC_DIRS = []
 PDFS = ["rtl/jt51/doc/jt51 datasheet.pdf"]
 
 CSS = """
