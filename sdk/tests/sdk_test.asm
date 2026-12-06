@@ -101,7 +101,7 @@ rb_next:
 	dec a
 	sta loops
 	jpnz rb_loop
-	jsr rand
+	jsr sdk_rand
 	STORE16 $1E
 
 	; ----- notes -----

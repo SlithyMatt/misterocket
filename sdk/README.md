@@ -41,7 +41,7 @@ To run it on a MiSTer, copy `game.R88` to `games/MiSTeRocket` and load it from t
 ## Names
 Every label is global, in the program and the SDK alike. The SDK's routines and variables have the names in the reference below; its internal names start with `_`, so a program should avoid starting its own names that way.
 
-A program's own label always wins: if a program defines a name that is also an SDK routine, the SDK's routine isn't assembled. So there is no clash with a routine the program doesn't use, and a program can replace one it wants to work differently (another `text_putc`, say), as long as the replacement takes the same arguments. The Streaming demo has its own `rand`, for example.
+A program's own label always wins: if a program defines a name that is also an SDK routine, the SDK's routine isn't assembled. So there is no clash with a routine the program doesn't use, and a program can replace one it wants to work differently (another `text_putc`, say), as long as the replacement takes the same arguments.
 
 [examples/klondike](../examples/klondike), a solitaire game, uses most of the SDK. The demos in [demo](../demo) are larger examples too: [hello.asm](../demo/hello.asm) (text and input), [video.asm](../demo/video.asm) (layers, sprites and raster interrupts), [audio.asm](../demo/audio.asm) (FM, PSG and PCM), [system.asm](../demo/system.asm) (Save RAM, the NMI timer and the mouse) and [stream.asm](../demo/stream.asm) (the data disk and both DMA channels).
 
@@ -50,7 +50,7 @@ The startup code:
 1. sets the stack pointer to `SDK_STACK` ($FE00);
 2. clears RAM from `SDK_RAM` ($E000) to $FFF9 by DMA: the program's variables, the stack and the SDK's workspace;
 3. points the IRQ and NMI vectors at the SDK's dispatchers;
-4. seeds `rand` from the hardware's RANDOM register;
+4. seeds `sdk_rand` from the hardware's RANDOM register;
 5. enables the frame interrupt, and interrupts (`cli`);
 6. calls `main`. If `main` returns, the CPU waits (`hlt`) with interrupts still running.
 
@@ -131,7 +131,7 @@ Variables: `frames` (16 bits, counted by the frame interrupt), `irq_handlers` (8
 | `mul16` | BC, DD | BC (bits 15-0), DD (bits 31-16) = BC × DD |
 | `div8` | A, C | A = quotient, C = remainder; carry if C = 0 |
 | `div16` | BC, DD | BC = quotient, DD = remainder; carry if DD = 0 |
-| `rand` | | BC (and A = its low byte): a pseudo-random number |
+| `sdk_rand` | | BC (and A = its low byte): a pseudo-random number (not `rand`, so as not to clash with the C library's) |
 | `rand_below` | A = n | A: from 0 to n - 1 |
 
 All unsigned.

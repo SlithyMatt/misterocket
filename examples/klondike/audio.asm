@@ -89,7 +89,7 @@ make_noise:
 	lda ai_every
 	sta ai_k
 mn_sample:
-	jsr rand
+	jsr sdk_rand
 	and ai_mask
 	sta ai_tmp
 	lda ai_mask                 ; centered: - (mask + 1) / 2

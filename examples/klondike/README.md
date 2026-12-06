@@ -42,7 +42,7 @@ On the emulator, F9-F12 are the emulator's own keys, so use Alt or Tab for the m
 | [rules.asm](rules.asm) | Shuffling, dealing, the rules, scoring and undo | `rand_below`, `div8`, `mem_copy` |
 | [control.asm](control.asm) | The cursor, the mouse, buttons and hotkeys | `joy_pressed`, `joy_held`, `mouse_x`, `mouse_pressed`, `key_get`, `spr_move`, `spr_hide` |
 | [menu.asm](menu.asm) | Menus, dialogs, name entry, the high scores and Save RAM | `save_check`, `save_format`, `save_read`, `save_write`, `mul8` |
-| [audio.asm](audio.asm) | The music, the fanfare and the sound effects | `fm_patch`, `fm_kc`, `fm_note`, `fm_off`, `psg_set`, `psg_note`, `psg_off`, `pcm_play`, `rand` |
+| [audio.asm](audio.asm) | The music, the fanfare and the sound effects | `fm_patch`, `fm_kc`, `fm_note`, `fm_off`, `psg_set`, `psg_note`, `psg_off`, `pcm_play`, `sdk_rand` |
 
 Both video modes show the same 40×30 grid of tiles: 8×8 tiles at 320×240, and the same tiles doubled to 16×16 at 640×480 (the text layer's font too), so switching modes only changes the tile size, the tiles' addresses and the pointer's sprite.
 

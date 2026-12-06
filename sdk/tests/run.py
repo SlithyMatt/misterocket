@@ -113,7 +113,7 @@ def main():
     expect(0x19, [28, 4], "div8 200 / 7")
     expect(0x1B, [1], "div8 by 0 sets carry")
     check(r[0x1C] == 9 and r[0x1D] == 0, "rand_below 10: from 0 to 9 in 100 tries (got %d-%d)" % (r[0x1D], r[0x1C]))
-    check(w(0x1E) != 0, "rand is not 0")
+    check(w(0x1E) != 0, "sdk_rand is not 0")
     # notes
     expect(0x20, [0x4A, 0x40, 0x4E, 0x00, 0x7E], "fm_kc 69, 61, 72, 13, 108")
     expect16(0x26, 590, "psg_note 69 (A440)")

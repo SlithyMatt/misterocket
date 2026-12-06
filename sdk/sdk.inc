@@ -85,7 +85,7 @@ irq_handlers:   .res 16     ; a handler for each IRQ_STATUS bit, 0 for none
 nmi_handler:    .res 2      ; 0 for none
 frames:         .res 2      ; frame interrupts since the program started
 _irq_bits:      .res 1      ; the sources being handled
-seed:           .res 2      ; rand's state
+seed:           .res 2      ; sdk_rand's state
 
 ; Input (input.asm)
 joy_held:       .res 12     ; for players 0-5: JOYn_L, JOYn_H as of the last input_update

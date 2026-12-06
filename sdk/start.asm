@@ -5,7 +5,7 @@
 ;   - clears RAM from SDK_RAM to $FFF9 (the program's variables, the stack and
 ;     the SDK workspace), by DMA
 ;   - points the IRQ and NMI vectors at the SDK's dispatchers
-;   - seeds rand from RANDOM
+;   - seeds sdk_rand from RANDOM
 ;   - enables the frame interrupt and interrupts (CLI)
 ;   - calls main; if main returns, the CPU waits (HLT) forever
 ;

@@ -4,7 +4,7 @@
 ;   mul16       BC * DD -> BC (bits 15-0), DD (bits 31-16)
 ;   div8        A / C -> A quotient, C remainder; carry set if C = 0
 ;   div16       BC / DD -> BC quotient, DD remainder; carry set if DD = 0
-;   rand        -> A, and BC: a pseudo-random 16-bit number (xorshift)
+;   sdk_rand    -> A, and BC: a pseudo-random 16-bit number (xorshift)
 ;   rand_below  A = n -> A: a pseudo-random number from 0 to n-1 (n = 0: 0)
 ;
 ; All use R0-R4 as scratch.
@@ -146,9 +146,10 @@ div8:
 	rts
 .endif
 
-; rand: xorshift with shifts 7, 9 and 8 on the 16-bit seed
-.ifused rand, rand_below
-rand:
+; sdk_rand: xorshift with shifts 7, 9 and 8 on the 16-bit seed. (Named so as
+; not to clash with the C library's rand, which C programs may also use.)
+.ifused sdk_rand, rand_below
+sdk_rand:
 	; x ^= x << 7
 	lda seed
 	lsr a
@@ -178,7 +179,7 @@ rand:
 
 rand_below:
 	pha
-	jsr rand
+	jsr sdk_rand
 	pla
 	ldc a
 	lda seed
