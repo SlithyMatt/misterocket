@@ -513,13 +513,9 @@ rt_what:
 	LDEE 0
 	jsr vram_fill
 rt_bar:
+	jsr draw_bar_titles
 	lda #TXT_DARK
 	jsr text_set_color
-	lda #1
-	ldc #0
-	jsr text_at
-	LDBC bar_text
-	jsr text_print
 	; score and time
 	lda #22
 	ldc #0

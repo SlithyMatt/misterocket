@@ -380,30 +380,6 @@ menu_draw_box:
 ; menu_draw_text: the items, with check marks
 menu_draw_text:
 	jsr menu_load
-	lda #TXT_LIGHT              ; the title, on its highlight
-	jsr text_set_color
-	lda m_tcol
-	ldc #0
-	jsr text_at
-	lda m_tcol                  ; the title's text: from the bar's text
-	sub #1
-	add #bar_text & $FF
-	ldc a
-	lda #bar_text >> 8
-	adcz
-	ldb a
-	lda m_tlen
-	sta mt_n
-mt_title:
-	lda (bc)
-	PUSHBC
-	jsr text_putc
-	PULLBC
-	inc bc
-	lda mt_n
-	dec a
-	sta mt_n
-	jpnz mt_title
 	lda #0
 	sta mt_i
 mt_item:
@@ -455,6 +431,60 @@ mt_check:
 	ldb m_count
 	cpa b
 	jpnz mt_item
+	rts
+
+; draw_bar_titles: the menu titles in the menu bar, each in its final color
+; (light for the open menu, on its highlight), so none is ever printed one
+; color and then another, which would flicker
+draw_bar_titles:
+	lda menu_id
+	sta bt_open
+	lda #1
+	sta menu_id
+bt_title:
+	jsr menu_load
+	lda state                   ; this title's color: light if it's open
+	cpa #ST_MENU
+	jpnz bt_dark
+	lda menu_id
+	ldb bt_open
+	cpa b
+	jpnz bt_dark
+	lda #TXT_LIGHT
+	jmpr bt_color
+bt_dark:
+	lda #TXT_DARK
+bt_color:
+	jsr text_set_color
+	lda m_tcol
+	ldc #0
+	jsr text_at
+	lda m_tcol                  ; its text, from the bar's text
+	sub #1
+	add #bar_text & $FF
+	ldc a
+	lda #bar_text >> 8
+	adcz
+	ldb a
+	lda m_tlen
+	sta mt_n
+bt_char:
+	lda (bc)
+	PUSHBC
+	jsr text_putc
+	PULLBC
+	inc bc
+	lda mt_n
+	dec a
+	sta mt_n
+	jpnz bt_char
+	lda menu_id
+	inc a
+	sta menu_id
+	cpa #4
+	jpnz bt_title
+	lda bt_open
+	sta menu_id
 	rts
 
 ; check_on: A = a CHK_ kind -> A non-zero if that option is on

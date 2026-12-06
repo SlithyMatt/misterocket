@@ -230,6 +230,7 @@ m_x:        .res 1
 m_count:    .res 1
 mt_n:       .res 1
 mt_i:       .res 1
+bt_open:    .res 1
 dlg_kind:   .res 1
 dt_row:     .res 1
 ds_i:       .res 1
