@@ -6,7 +6,7 @@ Converts the READMEs and docs of this repository and of its jt51 submodule
 (Markdown) to PDFs in OUTPUT_DIR, keeping their paths (OUTPUT_DIR/sdk/README.pdf,
 OUTPUT_DIR/rtl/jt51/README.pdf, ...), and copies the PDFs that jt51 already
 has. ROCKET88's docs go in one PDF instead, its datasheet: see
-make_datasheet.py. Images are embedded. A link
+rtl/rocket88/tools/make_datasheet.py. Images are embedded. A link
 to another file (another document or a source file) goes to that file on
 GitHub, at the commit being documented, since a PDF can't keep a relative
 link; a link to a heading in the same document stays in the PDF.
