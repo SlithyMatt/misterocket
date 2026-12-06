@@ -61,3 +61,4 @@ emu/opm.o
 emu/tests/out/
 demo/*.sav
 sdk/tests/out/
+examples/klondike/out/

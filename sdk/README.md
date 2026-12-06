@@ -43,7 +43,7 @@ Every label is global, in the program and the SDK alike. The SDK's routines and 
 
 A program's own label always wins: if a program defines a name that is also an SDK routine, the SDK's routine isn't assembled. So there is no clash with a routine the program doesn't use, and a program can replace one it wants to work differently (another `text_putc`, say), as long as the replacement takes the same arguments. The Streaming demo has its own `rand`, for example.
 
-The demos in [demo](../demo) are larger examples: [hello.asm](../demo/hello.asm) (text and input), [video.asm](../demo/video.asm) (layers, sprites and raster interrupts), [audio.asm](../demo/audio.asm) (FM, PSG and PCM), [system.asm](../demo/system.asm) (Save RAM, the NMI timer and the mouse) and [stream.asm](../demo/stream.asm) (the data disk and both DMA channels).
+[examples/klondike](../examples/klondike), a solitaire game, uses most of the SDK. The demos in [demo](../demo) are larger examples too: [hello.asm](../demo/hello.asm) (text and input), [video.asm](../demo/video.asm) (layers, sprites and raster interrupts), [audio.asm](../demo/audio.asm) (FM, PSG and PCM), [system.asm](../demo/system.asm) (Save RAM, the NMI timer and the mouse) and [stream.asm](../demo/stream.asm) (the data disk and both DMA channels).
 
 ## Startup
 The startup code:

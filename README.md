@@ -37,6 +37,9 @@ r88asm -o game.R88 sdk/misterocket.inc game.asm sdk/font8x8.asm
 ## Emulator
 [emu](emu) has `mremu`, an emulator of the whole core for Linux, macOS and Windows, written in C with SDL2. Build it with `make` in `emu` (it needs SDL2), then run a program with `./mremu game.R88`. See [emu/README.md](emu/README.md) for its options, keys and accuracy.
 
+## Klondike
+[examples/klondike](examples/klondike) is Klondike solitaire, written as an example of the SDK: it plays with a controller, a mouse or a keyboard, in either video mode, with FM and PSG music, PCM sound effects, drop-down menus and a high score table in Save RAM. Build it with `r88asm -I sdk -o klondike.R88 examples/klondike/klondike.asm`, and see its [README](examples/klondike/README.md) for how to play.
+
 ## Demos
 The demos below use the [SDK](sdk), so they also serve as examples of it.
 
