@@ -480,8 +480,39 @@ bl_loop:
 ; ---------------------------------------------------------------------------
 ; Text
 ; ---------------------------------------------------------------------------
+; Nothing is cleared that doesn't need to be, since clearing and printing
+; take longer than the vertical blank and would flash: the menu bar's row is
+; printed over itself (its fields are fixed widths), and the rows below are
+; cleared only when a menu or dialog opens, closes or changes to another.
 render_text:
-	jsr text_clear
+	lda state                   ; what's over the board: the state, then the
+	cpa #ST_MENU                ; menu or the dialog shown in it
+	jpnz rt_notmenu
+	lda menu_id
+	jmpr rt_what
+rt_notmenu:
+	cpa #ST_PLAY
+	jmpz rt_what
+	lda dlg_kind
+rt_what:
+	ora #0
+	sta rt_tmp
+	lda state
+	asl a
+	asl a
+	asl a
+	asl a
+	ora rt_tmp
+	ldb text_shown
+	cpa b
+	jmpz rt_bar
+	sta text_shown
+	lda #TEXT_MAP >> 16         ; clear rows 1-29
+	LDBC (TEXT_MAP + TEXT_MAP_W * 2) & $FFFF
+	LDDD TEXT_MAP_W * 2 * 29
+	LDEE 0
+	jsr vram_fill
+rt_bar:
 	lda #TXT_DARK
 	jsr text_set_color
 	lda #1

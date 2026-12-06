@@ -131,6 +131,8 @@ board:      .res BOARD_BYTES    ; layer 0's map
 face_t:     .res 20             ; a card face's tiles
 
 state:      .res 1
+text_shown: .res 1              ; what the text below the menu bar shows
+rt_tmp:     .res 1
 dirty:      .res 1              ; the board needs drawing
 upload:     .res 1              ; the board is drawn and waiting for VRAM
 mode_change: .res 1

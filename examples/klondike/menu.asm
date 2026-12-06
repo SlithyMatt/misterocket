@@ -770,6 +770,11 @@ draw_name:
 	LDDD name
 	jsr print_name
 	lda #DLG_X + 2 + 6          ; a mark under the letter being changed
+	ldc #DLG_Y + 6              ; (the row cleared first: the mark moves)
+	jsr text_at
+	LDBC blank_name
+	jsr text_print
+	lda #DLG_X + 2 + 6
 	add name_pos
 	ldc #DLG_Y + 6
 	jsr text_at
@@ -782,6 +787,7 @@ draw_name:
 	jmp text_print
 
 new_high_text:  .byte "A new high score!", 0
+blank_name:     .byte "        ", 0
 your_name_text: .byte "Name: ", 0
 name_help_text: .byte "Type it, or D-pad. Enter/A", 0
 
