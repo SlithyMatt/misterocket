@@ -106,4 +106,17 @@ peak = max(abs(x) for x in s)
 print('ok' if rate == 48828 and 1.9 < secs < 2.1 and peak > 8000 else 'rate %d, %.2f s, peak %d' % (rate, secs, peak))
 EOF
 
+# Semihosting ($FEF0-$FEF7, with --semihost): output, input to its end,
+# the exit code and the cycle counter; without the option, nothing
+$ASM -o $OUT/semihost.R88 tests/semihost.asm >/dev/null
+semihost() {
+	code=0; pcode=0
+	out=$(printf 'abc\n' | $EMU --headless --no-save --semihost --frames 100 $OUT/semihost.R88) || code=$?
+	plain=$(printf 'abc\n' | $EMU --headless --no-save --frames 5 $OUT/semihost.R88) || pcode=$?
+	want=$(printf 'Hi\nabc')
+	if [ "$out" = "$want" ] && [ $code = 18 ] && [ -z "$plain" ] && [ $pcode = 0 ]; then echo ok
+	else echo "got '$out' exit $code, and without --semihost '$plain' exit $pcode"; fi
+}
+check "semihosting registers" semihost
+
 exit $fail

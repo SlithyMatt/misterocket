@@ -88,12 +88,30 @@ What is approximate:
 | `--event N,mousebtn,HEX` | From frame N, the mouse buttons are HEX (bit 0 left, 1 right, 2 middle) |
 | `--hide-sprites A-B` | Don't draw sprites A to B (for comparing pictures with sprites placed at random) |
 | `--fixed-random V` | RANDOM always reads V, so a program that uses it does the same every run |
+| `--semihost` | Turn on the semihosting registers (below) |
 
 For example, this checks that the bring-up test turns white while a button is held:
 ```
 ./mremu --headless --no-save --frames 45 --event 40,joy0,10 --screenshot out.ppm ../demo/bringup.R88
 ```
-`--frames`, `--screenshot`, `--wav` and `--event` also work with a window.
+`--frames`, `--screenshot`, `--wav`, `--event` and `--semihost` also work with a window.
+
+### Semihosting
+With `--semihost`, a test program can print, read input, stop and time itself through registers in `$FEF0-$FEF7`, part of the range the I/O map leaves "Reserved / debug". Compiled test suites and benchmarks use them (the Rocket88 compiler backends' tests, for example). Without the option, these addresses read 0 and ignore writes, as on the core, so a program that uses them runs the same on the MiSTer and just prints nothing.
+
+| Address | R/W | |
+|---|---|---|
+| `$FEF0` | W | Write a byte to standard output |
+| `$FEF1` | R | The next byte of standard input, `$FF` at the end (read `$FEF2` to tell `$FF` from the end). Waits for input. |
+| `$FEF2` | R | Bit 0: standard input has ended |
+| `$FEF3` | W | Stop the emulator, with this byte as its exit code |
+| `$FEF4-$FEF7` | R | CPU cycles since power-on, low byte first (32 bits). Reading `$FEF4` latches the other three. The count is up to the start of the instruction that reads `$FEF4`. |
+
+A cycle is two microcode steps, as the instruction docs count them; the extra clocks for reading SDRAM aren't counted. The emulator's exit code is 0 if the program didn't write `$FEF3` (for example when `--frames` ran out). For example, [tests/semihost.asm](tests/semihost.asm):
+```
+printf 'abc\n' | ./mremu --headless --no-save --semihost tests/out/semihost.R88
+```
+prints `Hi` and `abc`, and exits with code 18, the cycles between its two reads of the counter.
 
 ## Source
 | File | |

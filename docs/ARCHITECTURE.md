@@ -230,7 +230,7 @@ These are the registers; their bit-level layout will be documented in `docs/IO.m
 | $FEA0-$FEBF | DMA channel 1 |
 | $FEC0-$FEDF | Input: controllers, analog, keyboard FIFO, mouse |
 | $FEE0-$FEEF | Data disk |
-| $FEF0-$FEFF | Reserved / debug (for example, a write port that shows a byte in the OSD status) |
+| $FEF0-$FEFF | Reserved / debug (for example, a write port that shows a byte in the OSD status). The core reads 0 here. mremu's `--semihost` uses $FEF0-$FEF7 for test programs (emu/README.md). |
 
 **Interrupts:** IRQ is the OR of the enabled sources (frame, raster, each DMA channel done, data disk command done, PCM end, FM timer, keyboard). NMI comes only from an optional programmable timer: a program sets an interval and starts it, and the timer then raises NMI each time the interval elapses. The timer is stopped after reset, so a program that never starts it never sees an NMI.
 

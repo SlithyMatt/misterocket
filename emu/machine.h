@@ -147,6 +147,13 @@ typedef struct mr_machine {
 	int save_dirty;
 	uint64_t save_quiet;			/* clock to write it back */
 
+	/* Semihosting at $FEF0-$FEF7 (off: they read 0, as on the core) */
+	int semihost;
+	int sh_eof;						/* standard input has ended */
+	int sh_exit;					/* exit code the program wrote, or -1 */
+	uint64_t steps;					/* CPU microcode steps (2 a cycle) */
+	uint32_t sh_latch;				/* cycle counter latched by reading $FEF4 */
+
 	mr_vdp vdp;
 	mr_apu apu;
 	mr_dma dma[2];

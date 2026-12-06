@@ -323,6 +323,8 @@ static void usage(void)
 	"      --event N,mousebtn,HEX from frame N, the mouse buttons are HEX\n"
 	"      --hide-sprites A-B     don't draw sprites A to B\n"
 	"      --fixed-random V       RANDOM always reads V\n"
+	"      --semihost       test registers at $FEF0-$FEF7: putchar, getchar,\n"
+	"                       end of input, exit and a cycle counter\n"
 	"\n"
 	"Keys: F12 reset, F11 full screen, F10 release the mouse, F9 keyboard as\n"
 	"controller (arrows, Z A, X B, A X, S Y, Q L, W R, Backspace Select,\n"
@@ -345,7 +347,7 @@ static char *default_save(const char *prog)
 int main(int argc, char **argv)
 {
 	const char *prog = NULL, *disk = NULL, *save = NULL, *shot = NULL, *wavpath = NULL;
-	int disk_ro = 0, no_save = 0, full = 0, no_audio = 0, headless = 0;
+	int disk_ro = 0, no_save = 0, full = 0, no_audio = 0, headless = 0, semihost = 0;
 	double scale = 1.5;
 	int hide_lo = -1, hide_hi = -1, fixed_random = -1;
 	long frames = -1, frame = 0;
@@ -375,6 +377,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(a, "--scale")) { NEED(); scale = atof(arg); }
 		else if (!strcmp(a, "--no-audio")) no_audio = 1;
 		else if (!strcmp(a, "--headless")) headless = 1;
+		else if (!strcmp(a, "--semihost")) semihost = 1;
 		else if (!strcmp(a, "--frames")) { NEED(); frames = atol(arg); }
 		else if (!strcmp(a, "--fixed-random")) { NEED(); fixed_random = (int)strtol(arg, NULL, 0) & 255; }
 		else if (!strcmp(a, "--hide-sprites")) {
@@ -399,6 +402,7 @@ int main(int argc, char **argv)
 	M.vdp.hide_lo = hide_lo;
 	M.vdp.hide_hi = hide_hi;
 	M.fixed_random = fixed_random;
+	M.semihost = semihost;
 	if (!no_save && !save) save = save_alloc = default_save(prog);
 	if (mr_load(&M, prog, no_save ? NULL : save)) {
 		fprintf(stderr, "can't read %s\n", prog);
@@ -416,7 +420,7 @@ int main(int argc, char **argv)
 
 	if (headless) {
 		/* As fast as possible, no host input */
-		while (frames < 0 || frame < frames) {
+		while ((frames < 0 || frame < frames) && M.sh_exit < 0) {
 			run_script(frame, script_joy);
 			memcpy(M.joy, script_joy, sizeof(script_joy));
 			mr_run_frame(&M);
@@ -463,7 +467,7 @@ int main(int argc, char **argv)
 	freq = SDL_GetPerformanceFrequency();
 	next_time = SDL_GetPerformanceCounter();
 
-	while (!quit && (frames < 0 || frame < frames)) {
+	while (!quit && (frames < 0 || frame < frames) && M.sh_exit < 0) {
 		SDL_Event ev;
 		int mb;
 		while (SDL_PollEvent(&ev)) {
@@ -605,5 +609,6 @@ done:
 		if (dev) SDL_CloseAudioDevice(dev);
 		SDL_Quit();
 	}
-	return 0;
+	fflush(stdout);
+	return M.sh_exit >= 0 ? M.sh_exit : 0;
 }

@@ -1,5 +1,6 @@
 /* MiSTeRocket emulator - bus, MMU, system registers, DMA, Save RAM, data
  * disk, NMI timer, input and scheduling (see machine.h) */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "machine.h"
@@ -426,6 +427,58 @@ static uint8_t input_reg_read(mr_machine *m, int r)
 }
 
 /* ------------------------------------------------------------------------
+ * Semihosting, in the "Reserved / debug" range $FEF0-$FEFF, for tests:
+ *   $FEF0 W  putchar to standard output
+ *   $FEF1 R  getchar from standard input ($FF at the end)
+ *   $FEF2 R  bit 0: standard input has ended
+ *   $FEF3 W  exit with this byte as the exit code
+ *   $FEF4-$FEF7 R  CPU cycle counter, low byte first; reading $FEF4 latches
+ *            the rest
+ * ---------------------------------------------------------------------- */
+static uint8_t semihost_read(mr_machine *m, uint8_t a)
+{
+	uint32_t cycles;
+	int c;
+	switch (a) {
+	case 0xF1:
+		if (m->sh_eof) return 0xFF;
+		fflush(stdout);
+		c = getchar();
+		if (c == EOF) {
+			m->sh_eof = 1;
+			return 0xFF;
+		}
+		return (uint8_t)c;
+	case 0xF2: return (uint8_t)m->sh_eof;
+	case 0xF4:
+		/* Cycles before the instruction that reads it */
+		cycles = (uint32_t)(m->steps / 2);
+		m->sh_latch = cycles;
+		return (uint8_t)cycles;
+	case 0xF5: return (uint8_t)(m->sh_latch >> 8);
+	case 0xF6: return (uint8_t)(m->sh_latch >> 16);
+	case 0xF7: return (uint8_t)(m->sh_latch >> 24);
+	default: return 0;
+	}
+}
+
+static void semihost_write(mr_machine *m, uint8_t a, uint8_t v)
+{
+	switch (a) {
+	case 0xF0:
+		putchar(v);
+		if (v == '\n') fflush(stdout);
+		break;
+	case 0xF3:
+		fflush(stdout);
+		m->sh_exit = v;
+		m->running = 0;
+		break;
+	default: break;
+	}
+}
+
+/* ------------------------------------------------------------------------
  * The I/O page
  * ---------------------------------------------------------------------- */
 static uint8_t io_read(mr_machine *m, uint8_t a)
@@ -460,6 +513,7 @@ static uint8_t io_read(mr_machine *m, uint8_t a)
 	if (a < 0xC0) return dma_reg_read(m, 1, a & 0x1F);
 	if (a < 0xE0) return input_reg_read(m, a & 0x3F);
 	if (a < 0xF0) return disk_reg_read(m, a & 0x0F);
+	if (m->semihost) return semihost_read(m, a);
 	return 0;
 }
 
@@ -503,6 +557,7 @@ static void io_write(mr_machine *m, uint8_t a, uint8_t v)
 		if (a == 0xD9) m->kbd_overflow = 0;
 	}
 	else if (a < 0xF0) disk_reg_write(m, a & 0x0F, v);
+	else if (m->semihost) semihost_write(m, a, v);
 	update_irq(m);
 }
 
@@ -615,6 +670,7 @@ void mr_init(mr_machine *m)
 	r88_power_on(&m->cpu);
 	m->lfsr = 0xACE1;
 	m->fixed_random = -1;
+	m->sh_exit = -1;
 	OPM_Reset(&m->apu.opm, opm_flags_none);
 	sys_reset(m);
 	m->apu.next_sample = AUDIO_DIV;
@@ -730,6 +786,7 @@ void mr_run_frame(mr_machine *m)
 				break;
 			}
 			m->t += (uint64_t)(steps * 8 + m->penalty);
+			m->steps += (uint64_t)steps;
 		}
 		devices(m);
 	}
