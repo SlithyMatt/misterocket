@@ -15,7 +15,7 @@ The design aims to give an 8-bit CPU as much memory, video and sound as the DE10
 3. **Maximum resources.** The full 32 MB SDRAM is reachable through banking, and large program images load in one step.
 4. **Deterministic timing.** The CPU speed is fixed, so a game runs the same on every MiSTer. Memory contention stalls the CPU predictably and never corrupts data.
 5. **CRT and HDMI friendly.** The native modes work on a 15 kHz CRT through the analog I/O board, and the MiSTer scaler handles HDMI.
-6. **Same ISA as upstream.** It uses the unmodified ROCKET88 instruction set, so `r88asm` and any future C++ emulator work as they are.
+6. **Same ISA as upstream.** It uses the unmodified ROCKET88 instruction set, so `r88asm` and emulators of ROCKET88, such as the one in `emu`, work as they are.
 
 ---
 
@@ -236,7 +236,7 @@ These are the registers; their bit-level layout will be documented in `docs/IO.m
 
 ---
 
-## 11. Repository Layout (Planned)
+## 11. Repository Layout
 
 ```
 misterocket/
@@ -257,11 +257,12 @@ misterocket/
 │   ├── mr_disk.sv          The data disk and its buffer
 │   └── mr_tdpram.sv        Dual-port RAM
 ├── sim/                    Icarus testbenches, shared harness and an SDRAM model
-├── sdk/                    r88asm definitions (misterocket.inc) and the 8x8 font
+├── sdk/                    The SDK: definitions (misterocket.inc), startup, the library, the 8x8 font
+├── emu/                    mremu, an emulator of the whole core (C and SDL2)
 ├── demo/                   Demos and the bring-up test (sources; the .R88 files are in each release)
 ├── tools/                  Generators (the font)
 ├── docs/                   This document and IO.md
-└── releases/               Built .rbf files
+└── output_files/           Quartus output: the .rbf files (not kept in git)
 ```
 
 ---
@@ -273,7 +274,8 @@ misterocket/
 3. **APU:** PSG, then PCM streaming, then jt51 FM, then the mixer.
 4. **DMA and Save RAM,** plus the NMI timer and the mouse.
 5. **More hardware:** a second DMA channel, the sprite multiplexer (512 sprites), and the data disk for streaming large files.
-6. **SDK:** a register include file for `r88asm`, example games, and ideally a software emulator for fast iteration.
+6. **SDK:** done. The [SDK](../sdk) gives assembly programs startup code, a calling convention and a library (interrupts, arithmetic, memory, text, input, video, sound, the data disk and Save RAM), with `r88asm` extended for it (`.include`, conditional assembly, `.ifused`). [mremu](../emu) emulates the whole core on a PC. The demos are built with the SDK and run on hardware and in the emulator.
+7. **Next:** a gcc and/or LLVM backend for higher-level languages, following the SDK's calling convention.
 
 ---
 
@@ -294,6 +296,9 @@ misterocket/
 | Bulk data | Streamed from a data file on the SD card (the data disk), not kept in DDR3 |
 | Data disk | One file per session, chosen in the OSD and remembered by MiSTer; block access only, since MiSTer gives cores no file names or folders |
 | Sprites | 512 in the table; SPR_BASE and SPR_COUNT choose which are scanned for each line, 0 and 128 at reset so phase 2 programs see no change |
+| Calling convention | Arguments in A (8-bit), BC, DD, EE, then pseudo-registers R0-R7 at $FF00; results in A or BC (and DD); R8-R15 kept by the callee. Chosen so that compiled code can call the SDK (see [sdk/README.md](../sdk/README.md)). |
+| SDK packaging | Source included with `.include`; each library routine is in an `.ifused` block, so a program gets only what it uses, and its own label replaces a library routine of the same name |
+| Emulator | C99 and SDL2, built with gcc like `r88asm`; the YM2151 is Nuked-OPM, which is cycle-accurate like jt51 |
 
 ## 14. Open Questions
 
