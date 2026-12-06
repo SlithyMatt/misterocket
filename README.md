@@ -76,6 +76,9 @@ The user LED is on while the CPU runs a program.
 
 It needs its own data file of at least 81 KB. A core can't create files, so make an empty one on a PC first, for example `fsutil file createnew stream.DAT 1048576` on Windows or `truncate -s 1M stream.DAT` on Linux or macOS. Copy it to `games/MiSTeRocket`, and choose it with **Mount Data** in the OSD (MiSTer mounts it again whenever the core starts). The first time, the demo asks to set the file up: **Start** writes its picture to the first 81 KB. Build the demo with `r88asm -I sdk -o demo/stream.R88 demo/stream.asm` (or `make demo` in `sim`) and load it like `hello.R88`.
 
+## Picture Demo
+[demo/picture.asm](demo/picture.asm) shows a full-screen picture at 320×240 in 256 colors, chosen from the 16.7 million the palette can hold: the most color the VDP can put on the screen (a 640×480 bitmap at 8 bpp would need 300 KB of VRAM, which has 128 KB). The picture's 75 KB is more than the CPU's 64 KB, so it's assembled at $10000, past the program, and DMA copies it from SDRAM into VRAM. Build it with `r88asm -I sdk -o demo/picture.R88 demo/picture.asm` (or `make demo` in `sim`) and load it like `hello.R88`. [tools/make_picture.py](tools/make_picture.py) makes its palette and pixels (`demo/picture.pal`, `demo/picture.pix`) from any image, from [demo/picture.png](demo/picture.png) by default; it needs Pillow.
+
 ## Bring-up Test
 [demo/bringup.asm](demo/bringup.asm) checks the core one step at a time and shows how far it got as the color of the whole screen, without using the palette or VRAM. Unlike the other demos, it doesn't use the SDK, so that it depends on as little of the core as possible. Build it with `r88asm -o demo/bringup.R88 sdk/misterocket.inc demo/bringup.asm` and load it like any program:
 

@@ -10,7 +10,7 @@ EMU=./mremu
 mkdir -p $OUT
 
 [ -x $ASM ] || make -C $ROOT/rtl/rocket88/tools/r88asm >/dev/null
-for d in hello video audio system stream; do
+for d in hello video audio system stream picture; do
 	$ASM -I $ROOT/sdk -o $OUT/$d.R88 $ROOT/demo/$d.asm >/dev/null
 done
 $ASM -o $OUT/bringup.R88 $ROOT/sdk/misterocket.inc $ROOT/demo/bringup.asm >/dev/null
@@ -82,6 +82,17 @@ import sys
 d = open(sys.argv[1], 'rb').read()
 print('ok' if d[:8] == b'MRSTREAM' and len(d) == 1 << 20 else 'header %r, %d bytes' % (d[:8], len(d)))
 EOF
+
+# Picture: every pixel is the picture's, through its palette
+$EMU --headless --no-save --frames 30 --screenshot $OUT/picture.ppm $OUT/picture.R88
+check "the picture demo shows the picture exactly" python3 - $OUT/picture.ppm $ROOT/demo/picture.pal $ROOT/demo/picture.pix <<'PYEOF'
+import sys
+got = open(sys.argv[1], 'rb').read().split(b'\n', 3)[3]
+pal = open(sys.argv[2], 'rb').read()
+want = b''.join(pal[3 * i:3 * i + 3] for i in open(sys.argv[3], 'rb').read())
+bad = sum(1 for i in range(0, len(want), 3) if got[i:i + 3] != want[i:i + 3])
+print('ok' if len(got) == len(want) and bad == 0 else '%d of %d pixels differ' % (bad, len(want) // 3))
+PYEOF
 
 # Sound: the demo's tune plays, and the audio is the right rate and length
 $EMU --headless --no-save --frames 120 --wav $OUT/audio.wav $OUT/audio.R88

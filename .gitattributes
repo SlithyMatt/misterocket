@@ -1,3 +1,5 @@
 # Program images are raw binaries
 *.R88 binary
 *.rbf binary
+*.pal binary
+*.pix binary
