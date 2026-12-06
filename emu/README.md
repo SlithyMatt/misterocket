@@ -51,9 +51,9 @@ cp ../demo/stream.DAT /tmp/stream.DAT
 
 These four keys are never sent to the program.
 
-While no game controller is connected, the keyboard is player 1's controller; when one is connected, the keyboard is the keyboard, so programs get its keys. F9 switches to the other (and stays there whatever is connected), as do `-k` and `--keyboard`. The window's title shows which it is.
+While no game controller is connected, the keyboard is player 1's controller; when one is connected, the keyboard is the keyboard. F9 switches to the other (and stays there whatever is connected), as do `-k` and `--keyboard`. The window's title shows which it is. As a controller, only the keys below are buttons; every other key still goes to the program as a key, so a program's hotkeys work in either mode.
 
-As the keyboard, every key is sent as PS/2 set 2 scan codes, as on the MiSTer (held keys don't repeat). As a controller: arrow keys for the D-pad, **Z** A, **X** B, **A** X, **S** Y, **Q** L, **W** R, **Backspace** or **Right Shift** Select, **Enter** Start.
+As the keyboard, every key is sent as PS/2 set 2 scan codes, as on the MiSTer (held keys don't repeat). On a Mac, the Option keys are Alt and the Command keys are the Windows keys. As a controller: arrow keys for the D-pad, **Z** A, **X** B, **A** X, **S** Y, **Q** L, **W** R, **Backspace** or **Right Shift** Select, **Enter** Start.
 
 ### Controllers and mouse
 Game controllers become players 1-6 in the order they are connected. SDL's A, B, X and Y buttons are the core's A, B, X and Y, the shoulder buttons are L and R, and Back and Start are Select and Start. The left stick gives JOYn_AX and JOYn_AY, and also works the D-pad, as on MiSTer.

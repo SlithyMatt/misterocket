@@ -66,7 +66,7 @@ static uint16_t ps2_code(SDL_Scancode s)
 	case SDL_SCANCODE_KP_6: return 0x74; case SDL_SCANCODE_KP_7: return 0x6C;
 	case SDL_SCANCODE_KP_8: return 0x75; case SDL_SCANCODE_KP_9: return 0x7D;
 	case SDL_SCANCODE_LCTRL: return 0x14; case SDL_SCANCODE_LSHIFT: return 0x12;
-	case SDL_SCANCODE_LALT: return 0x11; case SDL_SCANCODE_LGUI: return 0x11F;
+	case SDL_SCANCODE_LALT: return 0x11; case SDL_SCANCODE_LGUI: return 0x11F;	/* (Option on a Mac: Alt) */
 	case SDL_SCANCODE_RCTRL: return 0x114; case SDL_SCANCODE_RSHIFT: return 0x59;
 	case SDL_SCANCODE_RALT: return 0x111; case SDL_SCANCODE_RGUI: return 0x127;
 	case SDL_SCANCODE_APPLICATION: return 0x12F;
@@ -498,11 +498,13 @@ int main(int argc, char **argv)
 				}
 				if (s == SDL_SCANCODE_F9 || s == SDL_SCANCODE_F10 || s == SDL_SCANCODE_F11 ||
 				    s == SDL_SCANCODE_F12) break;
-				if (kbjoy) {
+				if (kbjoy && kbjoy_bit(s)) {
 					uint16_t b = kbjoy_bit(s);
 					if (down) kbjoy_state |= b; else kbjoy_state &= (uint16_t)~b;
 				}
 				else if (!ev.key.repeat) {
+					/* Every other key goes to the program as a key, in either
+					 * mode. On a Mac, Option is Alt (SDL's LALT and RALT). */
 					uint16_t c = ps2_code(s);
 					if (c) mr_key_event(&M, c >> 8, !down, (uint8_t)c);
 				}
