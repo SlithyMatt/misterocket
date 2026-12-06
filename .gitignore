@@ -59,6 +59,6 @@ emu/mremu.exe
 emu/SDL2.dll
 emu/opm.o
 emu/tests/out/
-demo/*.sav
+*.sav
 sdk/tests/out/
 examples/klondike/out/
