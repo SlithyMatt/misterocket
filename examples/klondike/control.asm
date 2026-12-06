@@ -96,12 +96,17 @@ pi_start:
 	lda #1
 	jmp menu_open
 pi_keys:
+	jsr alt_pressed             ; Alt opens the menus
+	jmpz pi_key
+	lda #1
+	jmp menu_open
+pi_key:
 	jsr key_get
 	jmpz pi_done
 	jsr play_key
 	lda state                   ; (a key may have opened a menu or dialog)
 	cpa #ST_PLAY
-	jmpz pi_keys
+	jmpz pi_key
 pi_done:
 	rts
 
@@ -147,7 +152,7 @@ A_MENU      = $89
 key_table:
 	.byte KEY_LEFT, A_LEFT, KEY_RIGHT, A_RIGHT, KEY_UP, A_UP, KEY_DOWN, A_DOWN
 	.byte ' ', A_PICK, KEY_ENTER, A_PICK, KEY_ESC, A_CANCEL
-	.byte 'd', A_DRAW, 'f', A_FOUND, KEY_F10, A_MENU
+	.byte 'd', A_DRAW, 'f', A_FOUND, KEY_F10, A_MENU, KEY_TAB, A_MENU
 	.byte KEY_F2, CMD_NEW, 'u', CMD_UNDO, 26, CMD_UNDO, 'a', CMD_AUTO
 	.byte KEY_F4, CMD_SCORES, KEY_F3, CMD_DRAW3, 'h', CMD_HIRES
 	.byte 'm', CMD_MUSIC, 's', CMD_SOUND, KEY_F1, CMD_HELP
@@ -182,6 +187,16 @@ da_cur:
 	cpa #A_PICK
 	jmpz act_pick
 	jmp act_found
+
+; alt_pressed: A non-zero (and not Z) if Alt went down since the last call
+alt_pressed:
+	lda kbd_mods
+	and #KMOD_ALT
+	ldb a
+	xor alt_prev
+	and b
+	stb alt_prev
+	rts
 
 ; joy_dirs: A = the D-pad directions pressed this frame, or repeating
 ; while one is held

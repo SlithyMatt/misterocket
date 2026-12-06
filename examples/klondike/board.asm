@@ -43,10 +43,14 @@ render_board:
 	lda #T_M_FILL
 	jsr hline
 
-	; stock
+	; stock: drawn as its top card (index len - 1, where the cursor goes)
+	lda #0
+	sta rb_idx
 	lda #P_STOCK
 	jsr pile_len
 	jmpz rb_stock_empty
+	dec a
+	sta rb_idx
 	lda #FACEDOWN_CARD
 	jmpr rb_stock
 rb_stock_empty:
@@ -55,8 +59,6 @@ rb_stock:
 	sta dc_card
 	lda #P_STOCK
 	sta rb_pile
-	lda #0
-	sta rb_idx
 	jsr card_pal
 	SET8 dc_x, COL0
 	SET8 dc_y, TOPY

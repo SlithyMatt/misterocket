@@ -244,8 +244,11 @@ gi_ptr:
 	lda #48 + C_SLOT
 	LDBC yellow
 	jsr pal_set
-	lda #48 + C_BACK
+	lda #48 + C_BACK            ; and a gold back
 	LDBC back_cursor
+	jsr pal_set
+	lda #48 + C_BACK2
+	LDBC back_cursor2
 	jsr pal_set
 	lda #TXT_DARK * 16 + 1
 	LDBC black
@@ -656,7 +659,8 @@ card_colors:                    ; entries 0-10 of a card palette
 	.byte $50, $50, $58         ; menu edge
 pale_yellow: .byte $FF, $F0, $90
 pale_blue:   .byte $B8, $E0, $FF
-back_cursor: .byte $40, $70, $E8
+back_cursor: .byte $D0, $98, $10
+back_cursor2: .byte $FF, $D8, $60
 yellow:      .byte $FF, $E8, $40
 black:       .byte $10, $10, $10
 white:       .byte $FF, $FF, $FF

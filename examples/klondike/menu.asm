@@ -225,6 +225,10 @@ _far219_7:
 	jmp menu_close
 _far222_6:
 mn_keys:
+	jsr alt_pressed             ; Alt closes them again
+	jmpz mn_key
+	jmp menu_close
+mn_key:
 	jsr key_get
 	jmpz mn_done
 	cpa #KEY_UP
@@ -255,7 +259,9 @@ mn_k5:
 	jmpz menu_close
 	cpa #KEY_F10
 	jmpz menu_close
-	jmpr mn_keys
+	cpa #KEY_TAB
+	jmpz menu_close
+	jmpr mn_key
 mn_done:
 	rts
 
@@ -633,7 +639,7 @@ h6:  .byte "Send up   Y      F", 0
 h7:  .byte "Undo      L      U", 0
 h8:  .byte "Auto      R      A", 0
 h9:  .byte "640x480   Select H", 0
-h10: .byte "Menu      Start  F10", 0
+h10: .byte "Menu      Start  Alt Tab F10", 0
 h11: .byte "Mouse: click a card, then", 0
 h12: .byte "its place. Right: foundation", 0
 

@@ -25,9 +25,11 @@ Move a cursor to a card and pick it up (with the cards on it), then move to wher
 | Undo | L | U, Ctrl+Z | Game menu |
 | Auto finish | R | A | Game menu |
 | 320×240 / 640×480 | Select | H | Options menu |
-| Menus | Start | F10 | Click the menu bar |
+| Menus | Start | Alt, Tab or F10 | Click the menu bar |
 
-The keyboard also has F2 (new game), F3 (draw three), F4 (high scores), M (music), S (sounds) and F1 (controls). The menus show the hotkeys.
+The keyboard also has F2 (new game), F3 (draw three), F4 (high scores), M (music), S (sounds) and F1 (controls). The menus show the hotkeys. In a menu, the arrows (or D-pad) move between items and menus, and Enter, Space (or A) runs the item; Esc, Alt or Tab (or B, Start) closes it.
+
+On the emulator, F9-F12 are the emulator's own keys, so use Alt or Tab for the menus there.
 
 **Scoring:** waste to a column +5; to a foundation +10; turning a column's card up +5; a foundation to a column −15; turning the waste back over −100 (−20 drawing three). A win under ten minutes adds 600 less a point for each second. A score high enough for the table asks for a name: type it, or with the D-pad pick each letter (up and down) and move along (left and right).
 

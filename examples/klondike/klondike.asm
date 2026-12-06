@@ -149,6 +149,7 @@ sel_idx:    .res 1
 cur_pile:   .res 1              ; the cursor: pile, index
 cur_idx:    .res 1
 rep_cnt:    .res 1
+alt_prev:   .res 1              ; Alt was down at the last look
 
 ; Working variables
 g_count:    .res 2
