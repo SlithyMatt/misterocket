@@ -150,7 +150,17 @@ KEY_PGUP        = $86
 KEY_PGDN        = $87
 KEY_INSERT      = $88
 KEY_DELETE      = $89
-KEY_F1          = $91           ; to KEY_F12 = $9C
+KEY_F1          = $91
+KEY_F2          = $92
+KEY_F3          = $93
+KEY_F4          = $94
+KEY_F5          = $95
+KEY_F6          = $96
+KEY_F7          = $97
+KEY_F8          = $98
+KEY_F9          = $99
+KEY_F10         = $9A
+KEY_F11         = $9B
 KEY_F12         = $9C
 
 ; ---------------------------------------------------------------------------
