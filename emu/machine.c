@@ -10,9 +10,10 @@
 /* Save RAM is written back after half a second with no writes */
 #define SAVE_QUIET ((uint64_t)MR_CLOCK / 2)
 
-/* Time for one data disk block. The real speed depends on the SD card and
- * MiSTer's ARM side and hasn't been measured; this is about 2.5 MB/s. */
-#define DISK_BLOCK_CLOCKS 20000
+/* Time for one data disk block: 220 us. On a MiSTer the streaming demo reads
+ * a little over 2 MB/s at full speed (it varies with the SD card and MiSTer's
+ * ARM side); with this, it reads about 2.1 MB/s here too. */
+#define DISK_BLOCK_CLOCKS 22000
 
 /* The CPU runs in slices of at most this many clocks between device updates */
 #define SLICE 256

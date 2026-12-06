@@ -69,7 +69,7 @@ The PSG, PCM channels and mixer follow the RTL bit for bit. The YM2151 is [Nuked
 
 What is approximate:
 * DMA runs at the speeds measured in simulation (docs/IO.md), but doesn't slow the CPU's own SDRAM accesses.
-* The data disk moves a block every 200 µs (about 2.5 MB/s). The speed on a MiSTer depends on its SD card and hasn't been measured.
+* The data disk moves a block every 220 µs, so the streaming demo reads about 2.1 MB/s at full speed, as it does on a MiSTer (where it varies a little, with the SD card and the ARM side, but is usually over 2 MB/s).
 * SDRAM refresh and PCM fetches don't delay the CPU.
 * Save RAM is written to the save file half a second after the last write to it, as on the MiSTer, and also when the emulator quits.
 
