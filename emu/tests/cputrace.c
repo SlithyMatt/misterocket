@@ -4,7 +4,7 @@
  *
  *   cputrace +hex=<file> +stop=<hex address> [+max=<clocks>]
  *
- *   F <PC> <A> <B> <C> <DD> <EE> <SP> <S> <Z> <C> <D> <I> <clock>  at each opcode fetch
+ *   F <PC> <A> <B> <C> <DD> <EE> <SP> <S> <Z> <C> <D> <I> <V> <clock>  at each opcode fetch
  *   W <address> <data>                                            at each memory write
  *   END | TIMEOUT
  *
@@ -56,9 +56,9 @@ int main(int argc, char **argv)
 	clocks = 2;		/* the reset microcode */
 
 	for (;;) {
-		printf("F %04x %02x %02x %02x %04x %04x %04x %d %d %d %d %d %ld\n",
+		printf("F %04x %02x %02x %02x %04x %04x %04x %d %d %d %d %d %d %ld\n",
 		       cpu.pc, cpu.a, cpu.b, cpu.c, cpu.dd, cpu.ee, cpu.sp,
-		       cpu.s, cpu.z, cpu.carry, cpu.d, cpu.i, clocks);
+		       cpu.s, cpu.z, cpu.carry, cpu.d, cpu.i, cpu.v, clocks);
 		if (cpu.pc == stop) {
 			printf("END\n");
 			return 0;

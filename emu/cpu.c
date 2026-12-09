@@ -16,7 +16,7 @@ static const uint8_t steps[256] = {
 	4,2,2,2,4,8,4,2,4,2,2,2,4,8,4,2,
 	4,4,4,4,4,8,4,4,4,4,4,4,4,8,4,4,
 	4,4,4,4,4,8,4,4,4,4,4,4,4,8,4,4,
-	2,4,4,4,4,8,4,4,2,4,4,4,4,8,4,4,
+	4,4,4,4,4,8,4,4,2,4,4,4,4,8,4,4,
 	2,4,4,4,4,8,4,4,2,4,4,4,4,8,4,4,
 	4,4,4,4,4,8,4,4,4,4,4,4,4,8,4,4,
 	4,4,4,4,4,8,4,4,4,4,4,4,4,8,4,4,
@@ -34,7 +34,7 @@ static const uint8_t steps_taken[256] = {
 	4,2,2,2,4,8,6,2,4,2,2,2,8,10,8,2,
 	4,4,4,4,4,8,4,4,4,4,4,4,4,8,4,4,
 	4,4,4,4,4,8,4,4,4,4,4,4,4,8,4,4,
-	2,4,4,4,4,8,4,4,2,4,4,4,4,8,4,4,
+	4,4,4,4,4,8,4,4,2,4,4,4,4,8,4,4,
 	2,4,4,4,4,8,4,4,2,4,4,4,4,8,4,4,
 	4,4,4,4,4,8,4,4,4,4,4,4,4,8,4,4,
 	4,4,4,4,4,8,4,4,4,4,4,4,4,8,4,4,
@@ -73,7 +73,7 @@ static uint8_t sz(r88_cpu *cpu, uint8_t v)
 uint8_t r88_get_p(const r88_cpu *cpu)
 {
 	return (uint8_t)((cpu->s << 7) | (cpu->z << 6) | (cpu->carry << 5) |
-	                 (cpu->i << 4) | (cpu->d << 3));
+	                 (cpu->i << 4) | (cpu->d << 3) | (cpu->v << 1));
 }
 
 static void set_p(r88_cpu *cpu, uint8_t p)
@@ -83,6 +83,7 @@ static void set_p(r88_cpu *cpu, uint8_t p)
 	cpu->carry = (p >> 5) & 1;
 	cpu->i = (p >> 4) & 1;
 	cpu->d = (p >> 3) & 1;
+	cpu->v = (p >> 1) & 1;
 	/* K is cleared again by the next opcode fetch, so it isn't kept */
 }
 
@@ -100,6 +101,7 @@ void r88_power_on(r88_cpu *cpu)
 	cpu->carry = 0;
 	cpu->i = 0;
 	cpu->d = 0;
+	cpu->v = 0;
 	cpu->halted = 0;
 	cpu->nmi = 0;
 }
@@ -111,7 +113,8 @@ void r88_reset(r88_cpu *cpu)
 	cpu->pc = read16(cpu, 0xFFFE);
 }
 
-/* ALU, as r88_alu.v. Carry in and out of subtraction are borrows. */
+/* ALU, as r88_alu.v. Carry in and out of subtraction are borrows;
+ * V is signed overflow, always clear in decimal mode. */
 static uint8_t alu_add(r88_cpu *cpu, uint8_t l, uint8_t r, int cin)
 {
 	uint8_t res;
@@ -123,11 +126,13 @@ static uint8_t alu_add(r88_cpu *cpu, uint8_t l, uint8_t r, int cin)
 		if (hi > 9) hi += 6;
 		res = (uint8_t)(((hi & 15) << 4) | (lo & 15));
 		cpu->carry = (hi >> 4) & 1;
+		cpu->v = 0;
 	}
 	else {
 		int t = l + r + cin;
 		res = (uint8_t)t;
 		cpu->carry = (t >> 8) & 1;
+		cpu->v = ((~(l ^ r) & (l ^ res)) >> 7) & 1;
 	}
 	return sz(cpu, res);
 }
@@ -146,11 +151,13 @@ static uint8_t alu_sub(r88_cpu *cpu, uint8_t l, uint8_t r, int bin)
 		if (bhi) hi = (hi - 6) & 31;
 		res = (uint8_t)(((hi & 15) << 4) | (lo & 15));
 		cpu->carry = (uint8_t)bhi;
+		cpu->v = 0;
 	}
 	else {
 		int t = l - r - bin;
 		res = (uint8_t)t;
 		cpu->carry = (t < 0);
+		cpu->v = (((l ^ r) & (l ^ res)) >> 7) & 1;
 	}
 	return sz(cpu, res);
 }
@@ -158,19 +165,22 @@ static uint8_t alu_sub(r88_cpu *cpu, uint8_t l, uint8_t r, int bin)
 /* Compare: always binary; carry set when there is no borrow */
 static void alu_cmp(r88_cpu *cpu, uint8_t l, uint8_t r)
 {
-	sz(cpu, (uint8_t)(l - r));
+	uint8_t res = sz(cpu, (uint8_t)(l - r));
 	cpu->carry = (l >= r);
+	cpu->v = (((l ^ r) & (l ^ res)) >> 7) & 1;
 }
 
 static uint8_t inc8(r88_cpu *cpu, uint8_t v)
 {
 	cpu->carry = (v == 0xFF);
+	cpu->v = (v == 0x7F);
 	return sz(cpu, (uint8_t)(v + 1));
 }
 
 static uint8_t dec8(r88_cpu *cpu, uint8_t v)
 {
 	cpu->carry = (v == 0x00);
+	cpu->v = (v == 0x80);
 	return sz(cpu, (uint8_t)(v - 1));
 }
 
@@ -364,10 +374,19 @@ int r88_step(r88_cpu *cpu)
 		uint8_t old = cpu->a;
 		cpu->a = sz(cpu, (uint8_t)(0 - old));
 		cpu->carry = (old != 0);
+		cpu->v = (old == 0x80);
 		break;
 	}
 	case 0xC7: cpu->b = sz(cpu, (uint8_t)~cpu->b); break;
 	case 0xCF: cpu->c = sz(cpu, (uint8_t)~cpu->c); break;
+
+	/* ----- LDA P (no flags change), JPVS and JPVC ----- */
+	case 0xA0: cpu->a = r88_get_p(cpu); break;
+	case 0xA4: case 0xAC: {
+		int8_t rel = (int8_t)fetch(cpu);
+		if (cpu->v == (op == 0xA4)) cpu->pc = (uint16_t)(cpu->pc + rel);
+		break;
+	}
 
 	/* ----- Shifts: A0 LSR, A8 ROR, B0 ASL, B8 ROL ----- */
 	case 0xA1: case 0xA2: case 0xA3: case 0xA5: case 0xA6:
@@ -426,7 +445,7 @@ int r88_step(r88_cpu *cpu)
 	 * their operands and ignore them ----- */
 	default:
 		if (lo == 4 && op < 0x40) (void)fetch(cpu);			/* 04, 0C */
-		else if (lo == 4) (void)fetch(cpu);				/* A4, AC, B4, BC */
+		else if (lo == 4) (void)fetch(cpu);				/* B4, BC */
 		else if (op == 0x05 || op == 0x0D) (void)fetch16(cpu);
 		break;
 	}

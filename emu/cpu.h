@@ -11,18 +11,19 @@
 
 #include <stdint.h>
 
-/* Bits of P, as PHP pushes it: S Z C I D K - - */
+/* Bits of P, as PHP pushes it: S Z C I D K V - */
 #define R88_S 0x80
 #define R88_Z 0x40
 #define R88_C 0x20
 #define R88_I 0x10
 #define R88_D 0x08
 #define R88_K 0x04
+#define R88_V 0x02
 
 typedef struct r88_cpu {
 	uint8_t a, b, c;
 	uint16_t dd, ee, pc, sp;
-	uint8_t s, z, carry, i, d;	/* flags, each 0 or 1 */
+	uint8_t s, z, carry, i, d, v;	/* flags, each 0 or 1 */
 	int halted;				/* HLT is waiting for an interrupt */
 	int irq;				/* IRQ level: 1 = requested */
 	int nmi;				/* an NMI edge is waiting to be serviced */

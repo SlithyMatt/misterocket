@@ -5,6 +5,8 @@
 It emulates everything in [docs/IO.md](../docs/IO.md): the ROCKET88 CPU, the MMU and 32 MB of SDRAM, the VDP (both video modes, three layers, 512 sprites with the multiplexer, raster effects), the APU (PSG, a YM2151, PCM, mixer), both DMA channels, Save RAM with its save file, the data disk, the NMI timer, six controllers, the keyboard and the mouse.
 
 ## Building
+Each [release](https://github.com/SlithyMatt/misterocket/releases) has `mremu` built for Windows (64-bit), macOS (Apple Silicon) and Linux (x86-64). To build it yourself:
+
 You need gcc, make and SDL2 with its `sdl2-config`:
 * Debian/Ubuntu: `sudo apt install build-essential libsdl2-dev`
 * Fedora: `sudo dnf install gcc make SDL2-devel`

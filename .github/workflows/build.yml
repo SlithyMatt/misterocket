@@ -1,0 +1,280 @@
+name: Build
+
+# Tests the emulator, SDK and core, and builds the release downloads. Pushing a
+# v* tag also publishes them as a GitHub release; the message of an annotated
+# tag becomes the release notes' "What's new" section.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  SDL_VERSION: 2.32.10
+  SDL_SHA256: 5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165
+  SDL_MINGW_SHA256: 83a5d74012311edc3c0d40ea6faecbe57ad692aa033fa5dc273cc937e3938ff2
+  # Quartus Prime Lite 17.0.2, the MiSTer standard, from the MiSTer community
+  QUARTUS_IMAGE: theypsilon/quartus-lite-c5:17.0.2.docker1@sha256:42e6c06da3af486f9cfea74acb5c1af9b63a77d0f16e3bf093215216e209b7ad
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Compile the core with Quartus
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE:/build" -w /build "$QUARTUS_IMAGE" \
+            bash -c 'PATH=$PATH:/opt/intelFPGA_lite/quartus/bin quartus_sh --flow compile MiSTeRocket.qpf'
+      # Quartus succeeds even when timing fails, so check the slacks
+      - name: Check timing
+        run: |
+          cat output_files/MiSTeRocket.sta.summary
+          grep -q '^Slack' output_files/MiSTeRocket.sta.summary
+          if grep -E '^Slack *: *-' output_files/MiSTeRocket.sta.summary; then
+            echo "::error::The core does not meet timing"
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: core
+          path: output_files/MiSTeRocket_*.rbf
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: quartus-reports
+          path: output_files/*.summary
+
+  sim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Install Icarus Verilog
+        run: sudo apt-get update && sudo apt-get install -y iverilog
+      # The testbenches can exit 0 when a check fails, so look for PASS
+      - name: Testbenches
+        working-directory: sim
+        run: |
+          for tb in core; do
+            make $tb 2>&1 | tee $tb.log
+            grep -q 'PASS' $tb.log && ! grep -q 'FAIL' $tb.log
+          done
+
+  # In Ubuntu 22.04 for an older glibc (2.35), with SDL2 linked statically; SDL
+  # loads X11, Wayland, PulseAudio, PipeWire and ALSA when it runs
+  linux:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 30
+    steps:
+      - name: Install the build tools and SDL2's headers
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential git ca-certificates curl file zip unzip python3 pkg-config xvfb xauth \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxfixes-dev libxi-dev libxss-dev libwayland-dev libxkbcommon-dev \
+            wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev libgl-dev libegl-dev libgles-dev \
+            libdbus-1-dev libibus-1.0-dev libudev-dev
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Build SDL2
+        run: |
+          curl -sSfLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL2-$SDL_VERSION.tar.gz
+          echo "$SDL_SHA256  SDL2-$SDL_VERSION.tar.gz" | sha256sum -c
+          tar xzf SDL2-$SDL_VERSION.tar.gz -C /tmp
+          cd /tmp/SDL2-$SDL_VERSION
+          ./configure --prefix=/tmp/sdl --disable-shared > configure.log
+          for d in VIDEO_DRIVER_X11 VIDEO_DRIVER_WAYLAND AUDIO_DRIVER_PULSEAUDIO AUDIO_DRIVER_ALSA; do
+            grep -q "^#define SDL_$d 1" include/SDL_config.h || { echo "SDL2 built without $d"; exit 1; }
+          done
+          make -j"$(nproc)" > make.log
+          make install > install.log
+      - name: Build and test mremu and r88asm (x86-64)
+        run: |
+          make -C emu test SDL_CFLAGS="$(/tmp/sdl/bin/sdl2-config --cflags)" \
+            SDL_LIBS="$(/tmp/sdl/bin/sdl2-config --static-libs)"
+          python3 sdk/tests/run.py
+          python3 examples/klondike/test.py
+          # with a window, on a virtual X server
+          xvfb-run -a emu/mremu --no-audio --no-save --frames 30 emu/tests/out/hello.R88
+          mkdir mremu-linux r88asm-linux
+          cp emu/mremu mremu-linux/
+          strip mremu-linux/mremu
+          file mremu-linux/mremu | grep -q 'x86-64'
+          ldd mremu-linux/mremu
+          if ldd mremu-linux/mremu | grep -i sdl; then echo "SDL2 is not linked statically"; exit 1; fi
+          gcc -std=c99 -O2 -static -s -o r88asm-linux/r88asm rtl/rocket88/tools/r88asm/r88asm.c
+          zip -r mremu-linux.zip mremu-linux
+          zip -r r88asm-linux.zip r88asm-linux
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: '*-linux.zip'
+          if-no-files-found: error
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '15.0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Build SDL2
+        run: |
+          curl -sSfLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/SDL2-$SDL_VERSION.tar.gz
+          echo "$SDL_SHA256  SDL2-$SDL_VERSION.tar.gz" | shasum -a 256 -c
+          tar xzf SDL2-$SDL_VERSION.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/SDL2-$SDL_VERSION"
+          ./configure --prefix="$RUNNER_TEMP/sdl" --disable-static > configure.log
+          make -j"$(sysctl -n hw.ncpu)" > make.log
+          make install > install.log
+      - name: Build and test mremu and r88asm (Apple Silicon)
+        run: |
+          make -C emu test SDL_CFLAGS="$("$RUNNER_TEMP/sdl/bin/sdl2-config" --cflags)" \
+            SDL_LIBS="$("$RUNNER_TEMP/sdl/bin/sdl2-config" --libs)"
+          mkdir mremu-macos r88asm-macos
+          cp emu/mremu "$RUNNER_TEMP/sdl/lib/libSDL2-2.0.0.dylib" mremu-macos/
+          # find SDL2 beside mremu, then sign both again
+          install_name_tool -id @executable_path/libSDL2-2.0.0.dylib mremu-macos/libSDL2-2.0.0.dylib
+          install_name_tool -change "$RUNNER_TEMP/sdl/lib/libSDL2-2.0.0.dylib" \
+            @executable_path/libSDL2-2.0.0.dylib mremu-macos/mremu
+          strip mremu-macos/mremu
+          codesign --force --sign - mremu-macos/libSDL2-2.0.0.dylib
+          codesign --force --sign - mremu-macos/mremu
+          otool -L mremu-macos/mremu
+          mremu-macos/mremu --headless --no-save --frames 30 emu/tests/out/hello.R88
+          cc -arch arm64 -std=c99 -O2 -o r88asm-macos/r88asm rtl/rocket88/tools/r88asm/r88asm.c
+          strip r88asm-macos/r88asm
+          codesign --force --sign - r88asm-macos/r88asm
+          zip -r mremu-macos.zip mremu-macos
+          zip -r r88asm-macos.zip r88asm-macos
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: '*-macos.zip'
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Build mremu and r88asm (64-bit)
+        run: |
+          tgz=SDL2-devel-$SDL_VERSION-mingw.tar.gz
+          curl -sSfLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/$tgz
+          echo "$SDL_MINGW_SHA256  $tgz" | sha256sum -c
+          tar xzf $tgz
+          sdl=$PWD/SDL2-$SDL_VERSION/x86_64-w64-mingw32
+          # a console program, so that --semihost and messages have somewhere to go
+          make -C emu mremu SDL_CFLAGS="-I$sdl/include/SDL2 -Dmain=SDL_main" \
+            SDL_LIBS="-static-libgcc -L$sdl/lib -lmingw32 -lSDL2main -lSDL2 -mconsole"
+          mkdir mremu-windows r88asm-windows
+          cp emu/mremu.exe "$sdl/bin/SDL2.dll" mremu-windows/
+          strip mremu-windows/mremu.exe
+          gcc -std=c99 -O2 -static -s -o r88asm-windows/r88asm.exe rtl/rocket88/tools/r88asm/r88asm.c
+          r88asm-windows/r88asm.exe -I sdk -o hello.R88 demo/hello.asm
+          mremu-windows/mremu.exe --headless --no-save --frames 30 hello.R88
+          7z a mremu-windows.zip mremu-windows
+          7z a r88asm-windows.zip r88asm-windows
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: '*-windows.zip'
+          if-no-files-found: error
+
+  # On macOS for its Chrome and the fonts the PDFs' style names
+  docs:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - name: Make the PDFs
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install markdown
+          "$RUNNER_TEMP/venv/bin/python" tools/make_docs.py pdf
+      - uses: actions/upload-artifact@v7
+        with:
+          name: docs
+          path: pdf
+          if-no-files-found: error
+
+  bundle:
+    needs: [core, sim, linux, macos, windows, docs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions/download-artifact@v8
+        with:
+          path: in
+      - name: Make the release downloads
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then name=$GITHUB_REF_NAME; else name=dev-${GITHUB_SHA:0:7}; fi
+          sh tools/release/package.sh in dist "$name"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: dist
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: bundle
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          title="MiSTeRocket $(echo "$tag" | sed -E 's/-([a-z]+)\./ \1 /')"
+          rbf=$(cd dist && ls MiSTeRocket_*.rbf)
+          # checkout leaves a lightweight tag; fetch the real one for its message
+          git fetch --force origin "refs/tags/$tag:refs/tags/$tag"
+          {
+            echo "![The hello demo](https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$tag/docs/images/hello.png)"
+            echo
+            if [ "$(git cat-file -t "$tag")" = tag ]; then
+              echo "## What's new"
+              git tag -l --format='%(contents)' "$tag"
+              echo
+            fi
+            sed -e "s/@TAG@/$tag/g" -e "s/@RBF@/$rbf/g" tools/release/release-notes.md
+          } > notes.md
+          prerelease=
+          case $tag in *-*) prerelease=--prerelease ;; esac
+          gh release create "$tag" dist/* --verify-tag --title "$title" --notes-file notes.md $prerelease
