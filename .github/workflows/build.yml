@@ -66,9 +66,12 @@ jobs:
       - name: Testbenches
         working-directory: sim
         run: |
-          for tb in core; do
+          for tb in core reload p4 p5 vdp apu; do
             make $tb 2>&1 | tee $tb.log
-            grep -q 'PASS' $tb.log && ! grep -q 'FAIL' $tb.log
+            if ! grep -q 'PASS' $tb.log || grep -q 'FAIL' $tb.log; then
+              echo "::error::testbench $tb failed"
+              exit 1
+            fi
           done
 
   # In Ubuntu 22.04 for an older glibc (2.35), with SDL2 linked statically; SDL
