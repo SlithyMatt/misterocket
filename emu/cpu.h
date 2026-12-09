@@ -32,6 +32,7 @@ typedef struct r88_cpu {
 	void *ctx;
 	uint8_t (*read)(void *ctx, uint16_t addr);
 	void (*write)(void *ctx, uint16_t addr, uint8_t data);
+	void (*on_call)(void *ctx, uint16_t target);
 } r88_cpu;
 
 /* Power-on register values, as the Verilog core starts */

@@ -325,6 +325,7 @@ static void usage(void)
 	"      --fixed-random V       RANDOM always reads V\n"
 	"      --semihost       test registers at $FEF0-$FEF7: putchar, getchar,\n"
 	"                       end of input, exit and a cycle counter\n"
+	"      --profile FILE   write physical call-target counts for r88-profile\n"
 	"\n"
 	"Keys: F12 reset, F11 full screen, F10 release the mouse, F9 keyboard as\n"
 	"controller (arrows, Z A, X B, A X, S Y, Q L, W R, Backspace Select,\n"
@@ -347,6 +348,7 @@ static char *default_save(const char *prog)
 int main(int argc, char **argv)
 {
 	const char *prog = NULL, *disk = NULL, *save = NULL, *shot = NULL, *wavpath = NULL;
+	const char *profile = NULL;
 	int disk_ro = 0, no_save = 0, full = 0, no_audio = 0, headless = 0, semihost = 0;
 	double scale = 1.5;
 	int hide_lo = -1, hide_hi = -1, fixed_random = -1;
@@ -378,6 +380,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(a, "--no-audio")) no_audio = 1;
 		else if (!strcmp(a, "--headless")) headless = 1;
 		else if (!strcmp(a, "--semihost")) semihost = 1;
+		else if (!strcmp(a, "--profile")) { NEED(); profile = arg; }
 		else if (!strcmp(a, "--frames")) { NEED(); frames = atol(arg); }
 		else if (!strcmp(a, "--fixed-random")) { NEED(); fixed_random = (int)strtol(arg, NULL, 0) & 255; }
 		else if (!strcmp(a, "--hide-sprites")) {
@@ -399,6 +402,7 @@ int main(int argc, char **argv)
 	if (scale < 0.5) scale = 0.5;
 
 	mr_init(&M);
+	if (profile) mr_enable_call_profile(&M);
 	M.vdp.hide_lo = hide_lo;
 	M.vdp.hide_hi = hide_hi;
 	M.fixed_random = fixed_random;
@@ -598,6 +602,10 @@ int main(int argc, char **argv)
 	}
 
 done:
+	if (profile && mr_write_call_profile(&M, profile)) {
+		fprintf(stderr, "can't write call profile %s\n", profile);
+		M.sh_exit = 1;
+	}
 	if (shot && save_ppm(shot)) fprintf(stderr, "can't write %s\n", shot);
 	if (wav) {
 		wav_header();

@@ -1,5 +1,6 @@
 /* MiSTeRocket emulator - ROCKET88 CPU (see cpu.h) */
 #include "cpu.h"
+#include <stddef.h>
 
 /* Microcode steps per opcode, from the decoder's microcode table
  * (rtl/rocket88/verilog/sim/microcode_dump.v): 2 for the opcode fetch, 4 for
@@ -89,6 +90,7 @@ static void set_p(r88_cpu *cpu, uint8_t p)
 
 void r88_power_on(r88_cpu *cpu)
 {
+	cpu->on_call = NULL;
 	cpu->a = 0x00;
 	cpu->b = 0xFF;
 	cpu->c = 0xFE;
@@ -214,6 +216,7 @@ static void interrupt(r88_cpu *cpu, uint16_t vector, int brk)
 
 static void call(r88_cpu *cpu, uint16_t target)
 {
+	if (cpu->on_call) cpu->on_call(cpu->ctx, target);
 	push(cpu, (uint8_t)(cpu->pc >> 8));
 	push(cpu, (uint8_t)cpu->pc);
 	cpu->pc = target;

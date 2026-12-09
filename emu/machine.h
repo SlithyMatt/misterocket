@@ -107,6 +107,12 @@ typedef struct {
 	uint8_t buf[DISK_BUF_SIZE];
 } mr_disk;
 
+typedef struct {
+	uint32_t address;
+	uint64_t count;
+	int used;
+} mr_call_profile_entry;
+
 /* ---------------------------------------------------------------- machine */
 typedef struct mr_machine {
 	r88_cpu cpu;
@@ -153,6 +159,9 @@ typedef struct mr_machine {
 	int sh_exit;					/* exit code the program wrote, or -1 */
 	uint64_t steps;					/* CPU microcode steps (2 a cycle) */
 	uint32_t sh_latch;				/* cycle counter latched by reading $FEF4 */
+	mr_call_profile_entry *call_profile;
+	size_t call_profile_count, call_profile_capacity;
+	int call_profile_error;
 
 	mr_vdp vdp;
 	mr_apu apu;
@@ -172,6 +181,10 @@ int mr_mount_disk(mr_machine *m, const char *path, int readonly);
 
 /* OSD Reset: restart the program, keeping SDRAM and Save RAM */
 void mr_reset(mr_machine *m);
+
+/* Record call targets and write them as physical-address counts. */
+void mr_enable_call_profile(mr_machine *m);
+int mr_write_call_profile(mr_machine *m, const char *path);
 
 /* Run until the VDP finishes a frame (or about a frame's time passes) */
 void mr_run_frame(mr_machine *m);

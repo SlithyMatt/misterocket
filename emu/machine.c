@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include "machine.h"
 
 #define SYS_ID  0x52
@@ -586,6 +587,88 @@ static void cpu_write(void *ctx, uint16_t addr, uint8_t data)
 	else phys_write(m, m->page[addr >> 13], addr & 0x1FFF, data);
 }
 
+static uint32_t call_profile_hash(uint32_t address)
+{
+	address ^= address >> 16;
+	address *= 0x7FEB352D;
+	address ^= address >> 15;
+	address *= 0x846CA68B;
+	return address ^ (address >> 16);
+}
+
+static int call_profile_grow(mr_machine *m)
+{
+	size_t i, capacity = m->call_profile_capacity ? m->call_profile_capacity * 2 : 128;
+	mr_call_profile_entry *entries = (mr_call_profile_entry *)calloc(capacity, sizeof(*entries));
+	if (!entries) return -1;
+	for (i = 0; i < m->call_profile_capacity; i++) {
+		mr_call_profile_entry old = m->call_profile[i];
+		size_t slot;
+		if (!old.used) continue;
+		slot = call_profile_hash(old.address) & (capacity - 1);
+		while (entries[slot].used) slot = (slot + 1) & (capacity - 1);
+		entries[slot] = old;
+	}
+	free(m->call_profile);
+	m->call_profile = entries;
+	m->call_profile_capacity = capacity;
+	return 0;
+}
+
+static void cpu_call(void *ctx, uint16_t target)
+{
+	mr_machine *m = (mr_machine *)ctx;
+	uint32_t address = (uint32_t)m->page[target >> 13] * 0x2000u + (target & 0x1FFFu);
+	size_t slot;
+	if (m->call_profile_error) return;
+	if (!m->call_profile_capacity ||
+	    (m->call_profile_count + 1) * 10 >= m->call_profile_capacity * 7) {
+		if (call_profile_grow(m)) {
+			m->call_profile_error = 1;
+			return;
+		}
+	}
+	slot = call_profile_hash(address) & (m->call_profile_capacity - 1);
+	while (m->call_profile[slot].used && m->call_profile[slot].address != address)
+		slot = (slot + 1) & (m->call_profile_capacity - 1);
+	if (!m->call_profile[slot].used) {
+		m->call_profile[slot].used = 1;
+		m->call_profile[slot].address = address;
+		m->call_profile_count++;
+	}
+	m->call_profile[slot].count++;
+}
+
+void mr_enable_call_profile(mr_machine *m)
+{
+	m->cpu.on_call = cpu_call;
+}
+
+int mr_write_call_profile(mr_machine *m, const char *path)
+{
+	FILE *f;
+	size_t i;
+	if (m->call_profile_error) {
+		errno = ENOMEM;
+		return -1;
+	}
+	f = fopen(path, "w");
+	if (!f) return -1;
+	if (fprintf(f, "# physical-address call-count\n") < 0) goto fail;
+	for (i = 0; i < m->call_profile_capacity; i++) {
+		const mr_call_profile_entry *entry = &m->call_profile[i];
+		if (entry->used &&
+		    fprintf(f, "0x%08X %llu\n", entry->address,
+		            (unsigned long long)entry->count) < 0)
+			goto fail;
+	}
+	if (fclose(f)) return -1;
+	return 0;
+fail:
+	fclose(f);
+	return -1;
+}
+
 /* ------------------------------------------------------------------------
  * Save RAM
  * ---------------------------------------------------------------------- */
@@ -683,6 +766,7 @@ void mr_free(mr_machine *m)
 	if (m->disk.f) fclose(m->disk.f);
 	free(m->sdram);
 	free(m->save_path);
+	free(m->call_profile);
 	m->sdram = NULL;
 }
 

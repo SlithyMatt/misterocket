@@ -91,12 +91,16 @@ What is approximate:
 | `--hide-sprites A-B` | Don't draw sprites A to B (for comparing pictures with sprites placed at random) |
 | `--fixed-random V` | RANDOM always reads V, so a program that uses it does the same every run |
 | `--semihost` | Turn on the semihosting registers (below) |
+| `--profile FILE` | Record physical call-target addresses and counts for the compiler backends' `r88-profile` tool |
 
 For example, this checks that the bring-up test turns white while a button is held:
 ```
 ./mremu --headless --no-save --frames 45 --event 40,joy0,10 --screenshot out.ppm ../demo/bringup.R88
 ```
 `--frames`, `--screenshot`, `--wav`, `--event` and `--semihost` also work with a window.
+`--profile` writes lines of `physical-address count`; use the linked ELF from the same
+build with `bsp/r88-profile` in the Rocket88 compiler backends to resolve function names
+for `r88-bank --profile`.
 
 ### Semihosting
 With `--semihost`, a test program can print, read input, stop and time itself through registers in `$FEF0-$FEF7`, part of the range the I/O map leaves "Reserved / debug". Compiled test suites and benchmarks use them (the Rocket88 compiler backends' tests, for example). Without the option, these addresses read 0 and ignore writes, as on the core, so a program that uses them runs the same on the MiSTer and just prints nothing.
