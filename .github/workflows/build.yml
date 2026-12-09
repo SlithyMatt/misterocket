@@ -185,7 +185,8 @@ jobs:
           curl -sSfLO https://github.com/libsdl-org/SDL/releases/download/release-$SDL_VERSION/$tgz
           echo "$SDL_MINGW_SHA256  $tgz" | sha256sum -c
           tar xzf $tgz
-          sdl=$PWD/SDL2-$SDL_VERSION/x86_64-w64-mingw32
+          # pwd -W: a Windows path (D:/...), which gcc can read
+          sdl=$(pwd -W)/SDL2-$SDL_VERSION/x86_64-w64-mingw32
           # a console program, so that --semihost and messages have somewhere to go
           make -C emu mremu SDL_CFLAGS="-I$sdl/include/SDL2 -Dmain=SDL_main" \
             SDL_LIBS="-static-libgcc -L$sdl/lib -lmingw32 -lSDL2main -lSDL2 -mconsole"
