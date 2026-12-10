@@ -5,6 +5,7 @@
 #include <string.h>
 #include <errno.h>
 #include "machine.h"
+#include "gdbstub.h"
 
 #define SYS_ID  0x52
 #define SYS_VER 0x02
@@ -858,6 +859,10 @@ void mr_run_frame(mr_machine *m)
 
 		while (m->t < end) {
 			int steps;
+			if (!mr_gdb_poll(m)) {
+				m->t = end;
+				break;
+			}
 			if (!m->running) {
 				m->t = end;
 				break;
@@ -865,12 +870,14 @@ void mr_run_frame(mr_machine *m)
 			m->penalty = 0;
 			steps = r88_step(&m->cpu);
 			if (steps == 0) {
+				mr_gdb_after_step(m, 0);
 				/* Halted: nothing happens until the next event */
 				m->t = end;
 				break;
 			}
 			m->t += (uint64_t)(steps * 8 + m->penalty);
 			m->steps += (uint64_t)steps;
+			mr_gdb_after_step(m, steps);
 		}
 		devices(m);
 	}

@@ -31,11 +31,22 @@ The program loads at SDRAM address 0 and starts at $0000, as it does after **Loa
 | `--disk-ro` | Mount the data disk read-only (a file you can't write is mounted read-only anyway). |
 | `-s`, `--save FILE` | The save file. By default it is the program's path with `.sav` in place of `.R88`, so `game.R88` saves to `game.sav`. |
 | `--no-save` | Don't read or write a save file: Save RAM starts cleared every time. |
+| `--gdb PORT` | Listen on `127.0.0.1:PORT` for a GDB remote connection. The CPU pauses until the debugger resumes it. |
 | `-k`, `--kbjoy` | The keyboard is always player 1's controller (see below). |
 | `--keyboard` | The keyboard is always the keyboard. |
 | `-f`, `--fullscreen` | Start full screen. |
 | `--scale N` | Window size as a multiple of 640×480 (default 1.5). The window can also be resized. |
 | `--no-audio` | No sound. |
+
+To debug a program, start mremu with its `.R88` image and the GDB stub enabled,
+then connect the R88-enabled GDB to the matching ELF file:
+```
+./mremu --gdb 1234 program.R88
+r88-elf-gdb program.elf
+(gdb) target remote 127.0.0.1:1234
+```
+Use the ELF file for symbols and source lines; mremu loads the corresponding
+raw `.R88` image.
 
 For example, to try the streaming demo with a copy of the example data file:
 ```

@@ -7,6 +7,7 @@
 #include <string.h>
 #include <SDL.h>
 #include "machine.h"
+#include "gdbstub.h"
 
 #define VERSION "1.0"
 
@@ -325,6 +326,8 @@ static void usage(void)
 	"      --fixed-random V       RANDOM always reads V\n"
 	"      --semihost       test registers at $FEF0-$FEF7: putchar, getchar,\n"
 	"                       end of input, exit and a cycle counter\n"
+	"      --gdb PORT       listen for a local GDB remote connection and pause\n"
+	"                       the CPU until the debugger continues it\n"
 	"      --profile FILE   write physical call-target counts for r88-profile\n"
 	"\n"
 	"Keys: F12 reset, F11 full screen, F10 release the mouse, F9 keyboard as\n"
@@ -349,6 +352,7 @@ int main(int argc, char **argv)
 {
 	const char *prog = NULL, *disk = NULL, *save = NULL, *shot = NULL, *wavpath = NULL;
 	const char *profile = NULL;
+	int gdb_port = 0;
 	int disk_ro = 0, no_save = 0, full = 0, no_audio = 0, headless = 0, semihost = 0;
 	double scale = 1.5;
 	int hide_lo = -1, hide_hi = -1, fixed_random = -1;
@@ -380,6 +384,17 @@ int main(int argc, char **argv)
 		else if (!strcmp(a, "--no-audio")) no_audio = 1;
 		else if (!strcmp(a, "--headless")) headless = 1;
 		else if (!strcmp(a, "--semihost")) semihost = 1;
+		else if (!strcmp(a, "--gdb")) {
+			char *end;
+			long port;
+			NEED();
+			port = strtol(arg, &end, 10);
+			if (*arg == 0 || *end != 0 || port < 1 || port > 65535) {
+				fprintf(stderr, "bad GDB port: %s\n", arg);
+				return 1;
+			}
+			gdb_port = (int)port;
+		}
 		else if (!strcmp(a, "--profile")) { NEED(); profile = arg; }
 		else if (!strcmp(a, "--frames")) { NEED(); frames = atol(arg); }
 		else if (!strcmp(a, "--fixed-random")) { NEED(); fixed_random = (int)strtol(arg, NULL, 0) & 255; }
@@ -414,6 +429,11 @@ int main(int argc, char **argv)
 	}
 	if (disk && mr_mount_disk(&M, disk, disk_ro)) {
 		fprintf(stderr, "can't open the data disk %s\n", disk);
+		return 1;
+	}
+	if (gdb_port && mr_gdb_init(&M, gdb_port) < 0) {
+		mr_free(&M);
+		free(save_alloc);
 		return 1;
 	}
 	if (wavpath) {
@@ -602,6 +622,7 @@ int main(int argc, char **argv)
 	}
 
 done:
+	mr_gdb_free(&M);
 	if (profile && mr_write_call_profile(&M, profile)) {
 		fprintf(stderr, "can't write call profile %s\n", profile);
 		M.sh_exit = 1;

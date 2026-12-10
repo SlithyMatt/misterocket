@@ -39,10 +39,13 @@ EOF
 ${CC:-gcc} -std=c99 -O2 -o $OUT/cputrace tests/cputrace.c cpu.c
 check "CPU matches the instruction docs" python3 tests/cpu_docs.py $OUT/cputrace
 
+# GDB must negotiate packets, read registers, step, and stop on a breakpoint.
+check "GDB remote stepping and breakpoints" python3 tests/gdbstub.py $EMU $OUT/hello.R88
+
 # Loading or resetting: no NMI from the program before (as sim/tb_reload.sv)
 $ASM -o $OUT/reload_a.R88 $ROOT/sdk/misterocket.inc $ROOT/sim/reload_a.asm >/dev/null
 $ASM -o $OUT/reload_b.R88 $ROOT/sdk/misterocket.inc $ROOT/sim/reload_b.asm >/dev/null
-${CC:-gcc} -std=c99 -O2 -o $OUT/reload_test tests/reload_test.c machine.c cpu.c vdp.c apu.c opm.o
+${CC:-gcc} -std=c99 -O2 -o $OUT/reload_test tests/reload_test.c machine.c gdbstub.c cpu.c vdp.c apu.c opm.o
 reload() {
 	$OUT/reload_test $OUT/reload_a.R88 $OUT/reload_b.R88 >$OUT/reload.txt && echo ok || grep FAIL $OUT/reload.txt
 }

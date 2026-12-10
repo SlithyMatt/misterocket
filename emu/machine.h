@@ -113,6 +113,8 @@ typedef struct {
 	int used;
 } mr_call_profile_entry;
 
+struct mr_gdb_stub;
+
 /* ---------------------------------------------------------------- machine */
 typedef struct mr_machine {
 	r88_cpu cpu;
@@ -123,6 +125,7 @@ typedef struct mr_machine {
 	uint16_t page[8];
 	uint32_t load_size;
 	int running;					/* a program is loaded and running */
+	struct mr_gdb_stub *gdb;
 
 	/* System */
 	uint8_t irq_enable;

@@ -8,8 +8,12 @@ CFLAGS ?= -std=c99 -Wall -Wextra -O2
 SDL_CFLAGS := $(shell sdl2-config --cflags)
 SDL_LIBS := $(shell sdl2-config --libs)
 
-SRC = main.c machine.c cpu.c vdp.c apu.c
-HDR = machine.h cpu.h nuked-opm/opm.h
+SRC = main.c machine.c gdbstub.c cpu.c vdp.c apu.c
+HDR = machine.h gdbstub.h cpu.h nuked-opm/opm.h
+
+ifeq ($(OS),Windows_NT)
+SDL_LIBS += -lws2_32
+endif
 
 mremu: $(SRC) $(HDR) opm.o
 	$(CC) $(CFLAGS) $(SDL_CFLAGS) -o $@ $(SRC) opm.o $(SDL_LIBS)
