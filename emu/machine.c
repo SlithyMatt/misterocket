@@ -843,7 +843,7 @@ static void devices(mr_machine *m)
 	update_irq(m);
 }
 
-void mr_run_frame(mr_machine *m)
+int mr_run_frame(mr_machine *m)
 {
 	/* About one frame: stop at the end of the frame, or after 2 frames' time
 	 * if video timing somehow never gets there */
@@ -859,10 +859,7 @@ void mr_run_frame(mr_machine *m)
 
 		while (m->t < end) {
 			int steps;
-			if (!mr_gdb_poll(m)) {
-				m->t = end;
-				break;
-			}
+			if (!mr_gdb_poll(m)) return 0;
 			if (!m->running) {
 				m->t = end;
 				break;
@@ -881,4 +878,5 @@ void mr_run_frame(mr_machine *m)
 		}
 		devices(m);
 	}
+	return 1;
 }

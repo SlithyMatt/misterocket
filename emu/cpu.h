@@ -27,6 +27,7 @@ typedef struct r88_cpu {
 	int halted;				/* HLT is waiting for an interrupt */
 	int irq;				/* IRQ level: 1 = requested */
 	int nmi;				/* an NMI edge is waiting to be serviced */
+	int hold;				/* a debugger's single step: interrupts wait */
 
 	/* Memory, with the user's context */
 	void *ctx;

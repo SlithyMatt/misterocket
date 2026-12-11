@@ -189,8 +189,9 @@ void mr_reset(mr_machine *m);
 void mr_enable_call_profile(mr_machine *m);
 int mr_write_call_profile(mr_machine *m, const char *path);
 
-/* Run until the VDP finishes a frame (or about a frame's time passes) */
-void mr_run_frame(mr_machine *m);
+/* Run until the VDP finishes a frame (or about a frame's time passes).
+ * Returns 0 if a debugger has the machine stopped, with its time too. */
+int mr_run_frame(mr_machine *m);
 
 /* Write Save RAM back now if it has changed */
 void mr_flush_save(mr_machine *m);

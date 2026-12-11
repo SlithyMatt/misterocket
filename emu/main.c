@@ -353,6 +353,7 @@ int main(int argc, char **argv)
 	const char *prog = NULL, *disk = NULL, *save = NULL, *shot = NULL, *wavpath = NULL;
 	const char *profile = NULL;
 	int gdb_port = 0;
+	int ran = 1;				/* the last frame ran: a debugger hadn't stopped it */
 	int disk_ro = 0, no_save = 0, full = 0, no_audio = 0, headless = 0, semihost = 0;
 	double scale = 1.5;
 	int hide_lo = -1, hide_hi = -1, fixed_random = -1;
@@ -445,11 +446,11 @@ int main(int argc, char **argv)
 	if (headless) {
 		/* As fast as possible, no host input */
 		while ((frames < 0 || frame < frames) && M.sh_exit < 0) {
-			run_script(frame, script_joy);
+			if (ran) run_script(frame, script_joy);
 			memcpy(M.joy, script_joy, sizeof(script_joy));
-			mr_run_frame(&M);
+			ran = mr_run_frame(&M);
 			drain_audio(0);
-			frame++;
+			if (ran) frame++;
 		}
 		goto done;
 	}
@@ -578,11 +579,11 @@ int main(int argc, char **argv)
 			show_kb_mode(win);
 		}
 		poll_pads();
-		run_script(frame, script_joy);
+		if (ran) run_script(frame, script_joy);
 		for (i = 0; i < 6; i++) M.joy[i] |= script_joy[i];
-		mr_run_frame(&M);
+		ran = mr_run_frame(&M);
+		if (ran) frame++;
 		drain_audio(dev);
-		frame++;
 
 		/* Picture: low-res lines are doubled both ways */
 		{

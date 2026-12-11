@@ -34,6 +34,11 @@ typedef int mr_socket;
 #define GDB_MAX_READ 2048
 /* While the CPU runs, steps between looks at the sockets (a power of 2) */
 #define GDB_POLL_STEPS 256
+/* While it is stopped, how long to wait for the debugger (milliseconds)
+ * before going back to the window's events, and how many packets to answer
+ * at most */
+#define GDB_WAIT_MS 10
+#define GDB_WAIT_PACKETS 256
 
 /* A send to a closed connection must fail, not raise SIGPIPE; where this
  * flag is missing (macOS), SO_NOSIGPIPE on the socket does it */
@@ -63,14 +68,14 @@ struct mr_gdb_stub {
 	int winsock_started;
 };
 
-static int socket_readable(mr_socket s)
+static int socket_readable(mr_socket s, int wait_ms)
 {
 	fd_set readfds;
 	struct timeval timeout;
 	FD_ZERO(&readfds);
 	FD_SET(s, &readfds);
 	timeout.tv_sec = 0;
-	timeout.tv_usec = 0;
+	timeout.tv_usec = wait_ms * 1000;
 #ifdef _WIN32
 	return select(0, &readfds, NULL, NULL, &timeout);
 #else
@@ -672,14 +677,17 @@ void mr_gdb_free(struct mr_machine *machine)
 	machine->gdb = NULL;
 }
 
-int mr_gdb_poll(struct mr_machine *machine)
+/* Whether the CPU may run its next instruction. *active: the debugger sent
+ * something. */
+static int poll_once(struct mr_machine *machine, int *active)
 {
 	struct mr_gdb_stub *g = machine->gdb;
-	if (!g) return 1;
+	int wait_ms = g->state == GDB_STOPPED ? GDB_WAIT_MS : 0;
+	*active = 0;
 	if (g->state == GDB_CONTINUE && (++g->polls & (GDB_POLL_STEPS - 1)))
 		goto run;
 	if (g->client == MR_INVALID_SOCKET) {
-		if (socket_readable(g->listener) > 0) {
+		if (socket_readable(g->listener, wait_ms) > 0) {
 			struct sockaddr_in peer;
 #ifdef _WIN32
 			int length = sizeof(peer);
@@ -694,6 +702,7 @@ int mr_gdb_poll(struct mr_machine *machine)
 				setsockopt(g->client, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
 #endif
+				*active = 1;
 				g->no_ack = 0;
 				g->detached = 0;
 				g->state = GDB_STOPPED;
@@ -703,11 +712,10 @@ int mr_gdb_poll(struct mr_machine *machine)
 				fflush(stdout);
 			}
 		}
-		if (g->client == MR_INVALID_SOCKET)
-			return g->state != GDB_STOPPED;
+		if (g->client == MR_INVALID_SOCKET) goto run;
 	}
 
-	if (socket_readable(g->client) > 0) {
+	if (socket_readable(g->client, wait_ms) > 0) {
 		size_t available = sizeof(g->rx) - g->rx_len;
 #ifdef _WIN32
 		int n = recv(g->client, g->rx + g->rx_len, (int)available, 0);
@@ -716,14 +724,17 @@ int mr_gdb_poll(struct mr_machine *machine)
 #endif
 		if (n <= 0) {
 			disconnect_client(g);
-			return g->state != GDB_STOPPED;
+			goto run;
 		}
+		*active = 1;
 		g->rx_len += (size_t)n;
 		process_input(g, machine);
 	}
-	if (g->state == GDB_STOPPED) return 0;
-
 run:
+	if (g->state == GDB_STOPPED) return 0;
+	/* A single step is the program's next instruction, not the start of an
+	 * interrupt handler: interrupts wait for the program to continue */
+	machine->cpu.hold = g->state == GDB_STEP;
 	if (g->state == GDB_CONTINUE) {
 		uint32_t pc = physical_pc(machine);
 		if (g->skip_breakpoint_once) {
@@ -739,6 +750,17 @@ run:
 		}
 	}
 	return 1;
+}
+
+int mr_gdb_poll(struct mr_machine *machine)
+{
+	int i, active, run = 1;
+	if (!machine->gdb) return 1;
+	for (i = 0; i < GDB_WAIT_PACKETS; i++) {
+		run = poll_once(machine, &active);
+		if (run || !active) break;
+	}
+	return run;
 }
 
 void mr_gdb_after_step(struct mr_machine *machine, int steps)

@@ -91,6 +91,7 @@ static void set_p(r88_cpu *cpu, uint8_t p)
 void r88_power_on(r88_cpu *cpu)
 {
 	cpu->on_call = NULL;
+	cpu->hold = 0;
 	cpu->a = 0x00;
 	cpu->b = 0xFF;
 	cpu->c = 0xFE;
@@ -225,22 +226,23 @@ static void call(r88_cpu *cpu, uint16_t target)
 int r88_step(r88_cpu *cpu)
 {
 	uint8_t op, lo, v = 0;
-	int mode, taken = 0;
+	int mode, taken = 0, hold = cpu->hold;
 	uint16_t bc, nn = 0;
 
 	if (cpu->halted) {
 		/* HLT waits for an IRQ (even a masked one) or an NMI */
 		if (!cpu->irq && !cpu->nmi) return 0;
 		cpu->halted = 0;
+		hold = 0;
 	}
 
 	/* Interrupts are taken between instructions, the NMI first */
-	if (cpu->nmi) {
+	if (cpu->nmi && !hold) {
 		cpu->nmi = 0;
 		interrupt(cpu, 0xFFFC, 0);
 		return STEPS_INT;
 	}
-	if (cpu->irq && !cpu->i) {
+	if (cpu->irq && !cpu->i && !hold) {
 		interrupt(cpu, 0xFFFA, 0);
 		return STEPS_INT;
 	}

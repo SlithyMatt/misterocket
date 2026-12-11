@@ -55,12 +55,87 @@ def read_pc(connection):
 def connect(port):
     connection = socket.create_connection(("127.0.0.1", port), 3)
     connection.settimeout(3)
+    connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     return connection
 
 
+IRQ_COUNT = 0x5000              # in gdb_irq.asm
+FRAME_L = 0xFE12                # the hardware's count of frames
+
+
+def test_interrupts(mremu, program):
+    """A single step never enters an interrupt handler, and time stops while
+    the program does."""
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        port = reservation.getsockname()[1]
+    process = subprocess.Popen(
+        [os.path.abspath(mremu), "--headless", "--no-save", "--gdb", str(port),
+         os.path.abspath(program)], stdout=subprocess.DEVNULL)
+    connection = None
+    try:
+        deadline = time.monotonic() + 5
+        while connection is None:
+            try:
+                connection = connect(port)
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.02)
+
+        def run_a_while():
+            connection.sendall(b"$c#63")
+            if read_exact(connection, 1) != b"+":
+                raise RuntimeError("continue was rejected")
+            time.sleep(0.2)
+            connection.sendall(b"\x03")
+            if not read_packet(connection).startswith("T02"):
+                raise RuntimeError("the program was not interrupted")
+
+        def byte(address):
+            return int(exchange(connection, "m%x,1" % address), 16)
+
+        run_a_while()
+        if byte(IRQ_COUNT) == 0:
+            raise RuntimeError("the test program takes no interrupts")
+
+        frame = byte(FRAME_L)
+        time.sleep(0.3)
+        if byte(FRAME_L) != frame:
+            raise RuntimeError("time passed while the program was stopped")
+
+        # Out of the handler, if that is where it stopped, then for more
+        # than a frame's time (a step of the loop is about 40 clocks)
+        for _ in range(8):
+            exchange(connection, "s")
+        loop, irqs = read_pc(connection), byte(IRQ_COUNT)
+        steps = 0
+        while byte(FRAME_L) == frame:
+            for _ in range(250):
+                exchange(connection, "s")
+            steps += 250
+            if steps > 100000:
+                raise RuntimeError("no frame went by in %d steps" % steps)
+        for _ in range(50):
+            exchange(connection, "s")
+        if read_pc(connection) != loop or byte(IRQ_COUNT) != irqs:
+            raise RuntimeError("a single step went into an interrupt handler")
+
+        # The interrupt was only held
+        run_a_while()
+        if byte(IRQ_COUNT) == irqs:
+            raise RuntimeError("no interrupt after the steps")
+    finally:
+        if connection is not None:
+            connection.close()
+        process.kill()
+        process.wait()
+
+
 def main():
-    if len(sys.argv) != 3:
-        raise RuntimeError("usage: gdbstub.py MREMU PROGRAM.R88")
+    if len(sys.argv) != 4:
+        raise RuntimeError("usage: gdbstub.py MREMU HELLO.R88 GDB_IRQ.R88")
+    test_interrupts(sys.argv[1], sys.argv[3])
 
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))

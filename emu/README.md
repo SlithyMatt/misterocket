@@ -48,6 +48,11 @@ r88-elf-gdb program.elf
 After `detach` (or quitting GDB) the program runs on, and GDB can connect again.
 If the connection is lost instead, the program stays paused until GDB reconnects.
 
+While the program is stopped, so are the machine's time and its interrupts. An
+interrupt that comes due during a single step waits until the program continues,
+so a step doesn't stop in its handler. (A loop that waits for one, stepped over
+with `next`, waits forever: use a breakpoint after it.)
+
 Use the ELF file for symbols and source lines; mremu loads the corresponding
 raw `.R88` image.
 
