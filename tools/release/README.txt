@@ -3,7 +3,7 @@ MiSTeRocket @VERSION@
 
 A MiSTer FPGA core for the ROCKET88 8-bit CPU. It runs bare-metal programs
 (.R88 files) with no OS. Each program gets all of the machine's memory, video
-and sound. This bundle has the core, an emulator, the assembly SDK, two demos
+and sound. This bundle has the core, an emulator, the assembly and C SDKs, examples
 and the documentation.
 
 Source code: https://github.com/SlithyMatt/misterocket
@@ -15,6 +15,7 @@ emulator/windows/               mremu.exe and SDL2.dll, for Windows (64-bit)
 emulator/macos/                 mremu and libSDL2-2.0.0.dylib, for macOS 15 or later on Apple Silicon
 emulator/linux/                 mremu, for Linux (x86-64, glibc 2.35 or later)
 sdk/                            The SDK: library, include files and template.asm
+sdk/c/                          C SDK from r88-backends v1.0-beta.2: headers, library and source
 sdk/r88asm/                     The r88asm assembler: source, Makefile and README
 sdk/r88asm/bin-macos/r88asm     r88asm, built for macOS 15 or later on Apple Silicon
 sdk/r88asm/bin-windows/r88asm.exe  r88asm, built for Windows (64-bit)
@@ -23,8 +24,10 @@ demos/klondike.R88              Klondike solitaire, built
 demos/klondike/                 Klondike's source
 demos/picture.R88               A full-screen picture in 256 colors, built
 demos/picture/                  The picture demo's source and data
+demos/starfall/                 Starfall C example and benchmark header
 docs/                           The READMEs and docs of MiSTeRocket and jt51, as PDFs. Start with docs/README.pdf
 docs/ROCKET88_Datasheet.pdf     The ROCKET88 CPU's datasheet: all of its docs (instruction set, assembler) in one PDF
+docs/sdk/C_API.pdf              The C SDK API reference
 licenses/                       Licenses for the core, ROCKET88, jt51, Nuked-OPM and SDL2
 
 On a MiSTer
@@ -73,6 +76,16 @@ On other platforms, build r88asm first: run "make" in sdk/r88asm, or compile
 r88asm.c with any C99 compiler (gcc -O2 -o r88asm r88asm.c). Start a new
 program from sdk/template.asm. See docs/sdk/README.pdf for the SDK and
 docs/ROCKET88_Datasheet.pdf for the instruction set and the assembler.
+
+For C, install a beta 2 compiler toolchain separately from
+https://github.com/SlithyMatt/r88-backends/releases/tag/v1.0-beta.2.
+The toolchains include the C SDK and link it by default. To use this bundle's
+copy explicitly, from the bundle folder:
+
+   r88-elf-gcc -O2 -Isdk/c/include -Lsdk/c/lib -o starfall.elf demos/starfall/starfall.c
+   r88-elf-objcopy -O binary starfall.elf starfall.R88
+
+See docs/sdk/C_API.pdf for C usage, including the beta 2 sprite-call caveat.
 
 demos/picture/make_picture.py makes the picture's palette and pixels
 (picture.pal, picture.pix) from any image. It needs Python 3 and Pillow.

@@ -27,6 +27,8 @@ Open `MiSTeRocket.qpf` in Quartus Prime 17.0.x (the MiSTer standard) and compile
 ## Writing Programs
 The [SDK](sdk) has everything for writing programs in assembly: the hardware definitions, startup code, and a library of routines for interrupts, arithmetic, memory, text, input, video, sound, the data disk and Save RAM. Start from [sdk/template.asm](sdk/template.asm), and see [sdk/README.md](sdk/README.md). All the demos except the bring-up test are built with it, and run on hardware and in the emulator.
 
+For C, see the [C API reference](sdk/C_API.md) and the [r88-backends toolchains](https://github.com/SlithyMatt/r88-backends/releases/tag/v1.0-beta.2). The MiSTeRocket release bundle includes the beta 2 C SDK and Starfall example; the compilers are separate downloads.
+
 Assemble with `r88asm` from the ROCKET88 repository (in `rtl/rocket88/tools/r88asm`; `make` builds it), with the SDK on the include path:
 ```
 r88asm -I sdk -o game.R88 game.asm

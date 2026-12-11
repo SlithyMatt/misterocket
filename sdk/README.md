@@ -5,6 +5,11 @@ The SDK is for writing MiSTeRocket programs in ROCKET88 assembly. It has:
 * [sdk.inc](sdk.inc): startup, a memory map, pseudo-registers, the SDK's variables and macros;
 * [sdk.asm](sdk.asm): a library of routines for interrupts, arithmetic, memory, text, input, video, sound, the data disk and Save RAM. A program gets only the routines it uses.
 
+For C programs, see the separate [C API reference](C_API.md). Release bundles
+also include the C headers and linkable library from r88-backends v1.0-beta.2,
+and the Starfall example. The C compiler toolchains are distributed separately
+in the [r88-backends release](https://github.com/SlithyMatt/r88-backends/releases/tag/v1.0-beta.2).
+
 Programs are assembled with [r88asm](../rtl/rocket88/tools/r88asm) 1.1 or later, and run on a MiSTer or on the [emulator](../emu). The demos, which use the SDK, run on both.
 
 ## A First Program

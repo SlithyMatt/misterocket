@@ -33,7 +33,7 @@ REPOS = [
 
 # The documents (Markdown) and the PDFs to copy as they are
 DOCS = [
-    "README.md", "docs/ARCHITECTURE.md", "docs/IO.md", "sdk/README.md", "emu/README.md",
+    "README.md", "docs/ARCHITECTURE.md", "docs/IO.md", "sdk/README.md", "sdk/C_API.md", "emu/README.md",
     "examples/klondike/README.md",
     "rtl/jt51/README.md",
 ]
