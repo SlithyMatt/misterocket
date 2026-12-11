@@ -229,13 +229,14 @@ As of the last `input_update`:
 | `void layer_scroll(uint8_t layer, uint16_t h, uint16_t v)` | Sets a layer's horizontal and vertical scroll. |
 | `void pal_set(uint8_t index, const uint8_t rgb[3])` | Sets one palette entry: red, green, blue, 0-255 each. |
 | `void pal_load(uint8_t first, const uint8_t *rgb, uint16_t count)` | Sets `count` entries (1-256) from `first`, from 3 bytes each. |
-| `void spr_set(uint16_t sprite, uint16_t x, uint16_t y, uint16_t gfx, uint8_t attr, uint8_t pal)` | Sets all of a sprite's fields: sprite 0-511, its position, its graphics' VRAM address / 32, and its SPR_ATTR and SPR_PAL bytes. |
+| `void spr_set(uint16_t sprite, uint16_t x, uint16_t y, uint16_t gfx, uint16_t attr, uint16_t pal)` | Sets all of a sprite's fields: sprite 0-511, its position, its graphics' VRAM address / 32, and its SPR_ATTR and SPR_PAL bytes. |
 | `void spr_move(uint16_t sprite, uint16_t x, uint16_t y)` | Moves a sprite. |
 | `void spr_hide(uint16_t sprite)` | Hides a sprite. |
 | `void spr_hide_all(void)` | Hides all 512. |
 
-**Beta 2:** the `spr_set` prototype in `sdk.h` does not place `attr` and
-`pal` where the assembly routine expects them. Until this is fixed upstream,
+**Beta 2:** the `spr_set` prototype in beta 2's `sdk.h` has `uint8_t` for
+`attr` and `pal`, which does not place them where the assembly routine expects
+them. It is fixed, as shown above, in r88-backends after beta 2. With beta 2,
 use the declaration and call pattern in the bundled `demos/starfall/starfall.c`:
 it declares an alias with a leading unused byte argument and passes zero for it.
 

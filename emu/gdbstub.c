@@ -30,6 +30,18 @@ typedef int mr_socket;
 #define GDB_REG_COUNT 32
 #define GDB_MAX_BREAKPOINTS 64
 #define GDB_PHYSICAL_BANK_BASE 0x10000u
+/* Most bytes in one memory reply: as hex, they fill PacketSize ($1000) */
+#define GDB_MAX_READ 2048
+/* While the CPU runs, steps between looks at the sockets (a power of 2) */
+#define GDB_POLL_STEPS 256
+
+/* A send to a closed connection must fail, not raise SIGPIPE; where this
+ * flag is missing (macOS), SO_NOSIGPIPE on the socket does it */
+#ifdef MSG_NOSIGNAL
+#define MR_SEND_FLAGS MSG_NOSIGNAL
+#else
+#define MR_SEND_FLAGS 0
+#endif
 
 enum { GDB_STOPPED, GDB_CONTINUE, GDB_STEP };
 
@@ -45,6 +57,8 @@ struct mr_gdb_stub {
 	int has_last_breakpoint;
 	int skip_breakpoint_once;
 	int state;
+	int detached;			/* the debugger sent D: run without it */
+	unsigned polls;
 	int no_ack;
 	int winsock_started;
 };
@@ -82,7 +96,7 @@ static int send_all(mr_socket s, const char *data, size_t len)
 #ifdef _WIN32
 		int n = send(s, data + sent, (int)(len - sent), 0);
 #else
-		ssize_t n = send(s, data + sent, len - sent, 0);
+		ssize_t n = send(s, data + sent, len - sent, MR_SEND_FLAGS);
 #endif
 		if (n <= 0) return -1;
 		sent += (size_t)n;
@@ -112,7 +126,10 @@ static void disconnect_client(struct mr_gdb_stub *g)
 		g->client = MR_INVALID_SOCKET;
 	}
 	g->rx_len = 0;
-	g->state = GDB_STOPPED;
+	/* After a detach the program runs on; if the connection was just lost,
+	 * it waits for the debugger to come back */
+	g->state = g->detached ? GDB_CONTINUE : GDB_STOPPED;
+	g->breakpoint_count = 0;
 	g->has_last_breakpoint = 0;
 	g->skip_breakpoint_once = 0;
 }
@@ -456,8 +473,13 @@ static void handle_packet(struct mr_gdb_stub *g, mr_machine *m, char *packet)
 		reply(g, "OK");
 	} else if (packet[0] == 'm') {
 		if (parse_memory_fields(packet + 1, &address, &length, &end) < 0
-		    || *end != 0 || length > sizeof(bytes)
-		    || memory_read(m, address, bytes, length) < 0) {
+		    || *end != 0) {
+			reply(g, "E01");
+			return;
+		}
+		/* A reply may be shorter than asked for */
+		if (length > GDB_MAX_READ) length = GDB_MAX_READ;
+		if (memory_read(m, address, bytes, length) < 0) {
 			reply(g, "E01");
 			return;
 		}
@@ -490,10 +512,12 @@ static void handle_packet(struct mr_gdb_stub *g, mr_machine *m, char *packet)
 			breakpoint_remove(g, address);
 			reply(g, "OK");
 		}
-	} else if (packet[0] == 'c' || packet[0] == 'C') {
-		set_run_state(g, m, 0, packet[1] ? packet + 1 : NULL);
-	} else if (packet[0] == 's' || packet[0] == 'S') {
-		set_run_state(g, m, 1, packet[1] ? packet + 1 : NULL);
+	} else if (packet[0] == 'c' || packet[0] == 's') {
+		set_run_state(g, m, packet[0] == 's', packet[1] ? packet + 1 : NULL);
+	} else if (packet[0] == 'C' || packet[0] == 'S') {
+		/* Csig or Csig;address: there are no signals to deliver */
+		p = strchr(packet, ';');
+		set_run_state(g, m, packet[0] == 'S', p ? p + 1 : NULL);
 	} else if (!strcmp(packet, "vCont?")) {
 		reply(g, "vCont;c;C;s;S");
 	} else if (!strncmp(packet, "vCont;", 6)) {
@@ -505,8 +529,11 @@ static void handle_packet(struct mr_gdb_stub *g, mr_machine *m, char *packet)
 			reply(g, "");
 	} else if (!strcmp(packet, "D")) {
 		reply(g, "OK");
+		g->detached = 1;
 		g->state = GDB_CONTINUE;
+		g->breakpoint_count = 0;
 		g->has_last_breakpoint = 0;
+		g->skip_breakpoint_once = 0;
 	} else if (!strcmp(packet, "!")) {
 		reply(g, "OK");
 	} else if (!strcmp(packet, "k")) {
@@ -649,6 +676,8 @@ int mr_gdb_poll(struct mr_machine *machine)
 {
 	struct mr_gdb_stub *g = machine->gdb;
 	if (!g) return 1;
+	if (g->state == GDB_CONTINUE && (++g->polls & (GDB_POLL_STEPS - 1)))
+		goto run;
 	if (g->client == MR_INVALID_SOCKET) {
 		if (socket_readable(g->listener) > 0) {
 			struct sockaddr_in peer;
@@ -666,6 +695,7 @@ int mr_gdb_poll(struct mr_machine *machine)
 #endif
 #endif
 				g->no_ack = 0;
+				g->detached = 0;
 				g->state = GDB_STOPPED;
 				g->has_last_breakpoint = 0;
 				g->rx_len = 0;
@@ -673,7 +703,8 @@ int mr_gdb_poll(struct mr_machine *machine)
 				fflush(stdout);
 			}
 		}
-		if (g->client == MR_INVALID_SOCKET) return 0;
+		if (g->client == MR_INVALID_SOCKET)
+			return g->state != GDB_STOPPED;
 	}
 
 	if (socket_readable(g->client) > 0) {
@@ -685,14 +716,14 @@ int mr_gdb_poll(struct mr_machine *machine)
 #endif
 		if (n <= 0) {
 			disconnect_client(g);
-			return 0;
+			return g->state != GDB_STOPPED;
 		}
 		g->rx_len += (size_t)n;
 		process_input(g, machine);
 	}
-	if (g->client == MR_INVALID_SOCKET || g->state == GDB_STOPPED)
-		return 0;
+	if (g->state == GDB_STOPPED) return 0;
 
+run:
 	if (g->state == GDB_CONTINUE) {
 		uint32_t pc = physical_pc(machine);
 		if (g->skip_breakpoint_once) {

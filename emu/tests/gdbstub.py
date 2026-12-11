@@ -3,6 +3,7 @@
 
 import os
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -40,6 +41,21 @@ def exchange(connection, command):
     if read_exact(connection, 1) != b"+":
         raise RuntimeError("stub rejected packet %s" % command)
     return read_packet(connection)
+
+
+# The SDK's count of frame interrupts
+FRAME_COUNT = 0xFF32
+
+
+def read_pc(connection):
+    registers = bytes.fromhex(exchange(connection, "g"))
+    return int.from_bytes(registers[10:12], "little")
+
+
+def connect(port):
+    connection = socket.create_connection(("127.0.0.1", port), 3)
+    connection.settimeout(3)
+    return connection
 
 
 def main():
@@ -100,6 +116,44 @@ def main():
             raise RuntimeError("continue did not stop at the breakpoint")
         if exchange(connection, "z0,%x,1" % address) != "OK":
             raise RuntimeError("could not remove software breakpoint")
+
+        # The signal in S is not an address
+        old_pc = read_pc(connection)
+        if not exchange(connection, "S05").startswith("T05"):
+            raise RuntimeError("stepping with a signal did not stop")
+        pc = read_pc(connection)
+        if old_pc > 0x20 and 5 <= pc <= 8:
+            raise RuntimeError("the signal in S05 was taken as an address")
+
+        # A read longer than a packet holds gets a short reply
+        data = exchange(connection, "m0,1000")
+        if data.startswith("E") or not 0 < len(data) <= 0x1000 or len(data) % 2:
+            raise RuntimeError("bad reply to a long memory read")
+
+        # A dropped connection, with replies unread, leaves the program paused
+        before = exchange(connection, "g")
+        connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER,
+                              struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+        connection.sendall(b"$m0,800#%02x" % (sum(b"m0,800") & 0xff) * 4)
+        connection.close()
+        time.sleep(0.2)
+        if process.poll() is not None:
+            raise RuntimeError("mremu exited when the connection dropped")
+        connection = connect(port)
+        if exchange(connection, "g") != before:
+            raise RuntimeError("the program ran after the connection dropped")
+
+        # After a detach it runs on, past breakpoints, and GDB can come back
+        if exchange(connection, "Z0,%x,1" % address) != "OK":
+            raise RuntimeError("could not insert software breakpoint")
+        old_steps = exchange(connection, "m%x,2" % FRAME_COUNT)
+        if exchange(connection, "D") != "OK":
+            raise RuntimeError("could not detach")
+        connection.close()
+        time.sleep(0.5)
+        connection = connect(port)
+        if exchange(connection, "m%x,2" % FRAME_COUNT) == old_steps:
+            raise RuntimeError("the program did not run after a detach")
         print("ok")
         return 0
     finally:

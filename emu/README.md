@@ -45,6 +45,9 @@ then connect the R88-enabled GDB to the matching ELF file:
 r88-elf-gdb program.elf
 (gdb) target remote 127.0.0.1:1234
 ```
+After `detach` (or quitting GDB) the program runs on, and GDB can connect again.
+If the connection is lost instead, the program stays paused until GDB reconnects.
+
 Use the ELF file for symbols and source lines; mremu loads the corresponding
 raw `.R88` image.
 
