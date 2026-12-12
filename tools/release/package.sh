@@ -6,7 +6,7 @@
 # IN holds the build artifacts, one directory each: core, linux, macos,
 # windows, docs and c-sdk (the pinned backend release). OUT gets the downloads: the bundle
 # (MiSTeRocket-NAME.zip), the core and the emulator for each platform. NAME is
-# the release's tag, such as v1.0-beta.2. Needs zip and unzip, and builds the
+# the release's tag, such as v1.0-beta.3. Needs zip and unzip, and builds the
 # demos with the Linux r88asm, so it runs on x86-64 Linux.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -37,8 +37,8 @@ git -C rtl/rocket88/tools/r88asm ls-files | while read -r f; do
 	mkdir -p "$B/sdk/r88asm/$(dirname "$f")"
 	cp "rtl/rocket88/tools/r88asm/$f" "$B/sdk/r88asm/$f"
 done
-unzip -q "$IN/c-sdk/misterocket-sdk-c-1.0-beta.2.zip" -d "$WORK"
-mv "$WORK/misterocket-sdk-c-1.0-beta.2" "$B/sdk/c"
+unzip -q "$IN/c-sdk/misterocket-sdk-c-1.0-beta.3.zip" -d "$WORK"
+mv "$WORK/misterocket-sdk-c-1.0-beta.3" "$B/sdk/c"
 
 # the demos, with their source, built
 git ls-files examples/klondike | while read -r f; do cp "$f" "$B/demos/klondike/"; done

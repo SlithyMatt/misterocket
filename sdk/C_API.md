@@ -2,7 +2,7 @@
 
 The MiSTeRocket SDK is a library of routines for MiSTeRocket programs: interrupts, arithmetic, memory and DMA, text, input, video, sound, the data disk and Save RAM. It was written for assembly programs. This document covers calling it from C, compiled with either Rocket88 compiler, `r88-elf-gcc` or `clang --target=r88`.
 
-This reference is based on the C SDK in [r88-backends v1.0-beta.2](https://github.com/SlithyMatt/r88-backends/releases/tag/v1.0-beta.2), which is included in MiSTeRocket release bundles. The compiler toolchains are separate downloads. The bundled copy includes headers, `libmisterocket.a`, source to rebuild it, and the Starfall example.
+This reference is based on the C SDK in [r88-backends v1.0-beta.3](https://github.com/SlithyMatt/r88-backends/releases/tag/v1.0-beta.3), which is included in MiSTeRocket release bundles. The compiler toolchains are separate downloads. The bundled copy includes headers, `libmisterocket.a`, source to rebuild it, and the Starfall example.
 
 For what the hardware does, see [IO.md](../docs/IO.md) for the registers, [ARCHITECTURE.md](../docs/ARCHITECTURE.md) for the system, and the [SDK's README](README.md) for the library as assembly programs see it.
 
@@ -233,12 +233,6 @@ As of the last `input_update`:
 | `void spr_move(uint16_t sprite, uint16_t x, uint16_t y)` | Moves a sprite. |
 | `void spr_hide(uint16_t sprite)` | Hides a sprite. |
 | `void spr_hide_all(void)` | Hides all 512. |
-
-**Beta 2:** the `spr_set` prototype in beta 2's `sdk.h` has `uint8_t` for
-`attr` and `pal`, which does not place them where the assembly routine expects
-them. It is fixed, as shown above, in r88-backends after beta 2. With beta 2,
-use the declaration and call pattern in the bundled `demos/starfall/starfall.c`:
-it declares an alias with a leading unused byte argument and passes zero for it.
 
 ### Sound
 | | |

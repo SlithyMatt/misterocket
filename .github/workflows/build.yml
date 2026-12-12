@@ -237,18 +237,18 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: in
-      - name: Fetch the C SDK and Starfall from r88-backends beta 2
+      - name: Fetch the C SDK and Starfall from r88-backends beta 3
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p in/c-sdk
-          gh release download v1.0-beta.2 --repo SlithyMatt/r88-backends \
-            --pattern 'misterocket-sdk-c-1.0-beta.2.zip' --dir in/c-sdk
-          echo '93a21c4be2810da2c7d9d95796d1c51f16f95cb36e6cef9b36a5a5b5212911d0  in/c-sdk/misterocket-sdk-c-1.0-beta.2.zip' | sha256sum -c
-          base=https://raw.githubusercontent.com/SlithyMatt/r88-backends/3ac03d6da8386312e0bc8cb169112f72ffab390c/examples
+          gh release download v1.0-beta.3 --repo SlithyMatt/r88-backends \
+            --pattern 'misterocket-sdk-c-1.0-beta.3.zip' --dir in/c-sdk
+          echo '46c3d714a75f68871cc33841d4b350fd0accddbcbff2548c9acfd706e6bae2c0  in/c-sdk/misterocket-sdk-c-1.0-beta.3.zip' | sha256sum -c
+          base=https://raw.githubusercontent.com/SlithyMatt/r88-backends/9b6b0d5c143d44c89b257bb9b2fdb2aa934d1a57/examples
           curl -fsSL "$base/starfall.c" -o in/c-sdk/starfall.c
           curl -fsSL "$base/benchmark.h" -o in/c-sdk/benchmark.h
-          echo 'd3694a8e04ba6c3afa63c66fa923e5dfcd5229f1f8893cc789555bb82dd07d47  in/c-sdk/starfall.c' | sha256sum -c
+          echo '59f8b4e68c64d3c5b480fbd6714b98c152e378c03a3e0bd96ddd9f7952ea32de  in/c-sdk/starfall.c' | sha256sum -c
           echo 'fb8f007601a13402f8a583792c87558228b26fc152a9cfa054b69198c6d82023  in/c-sdk/benchmark.h' | sha256sum -c
       - name: Make the release downloads
         run: |

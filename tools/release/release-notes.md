@@ -1,4 +1,4 @@
-MiSTeRocket is a MiSTer FPGA core for the ROCKET88 8-bit CPU. It runs bare-metal programs (`.R88`) with no OS. This release includes the core, an emulator for Windows, macOS and Linux, the assembly SDK with the r88asm assembler, the C SDK and Starfall source from r88-backends v1.0-beta.2, demos and documentation as PDFs. C compiler toolchains are available separately from [r88-backends](https://github.com/SlithyMatt/r88-backends/releases/tag/v1.0-beta.2).
+MiSTeRocket is a MiSTer FPGA core for the ROCKET88 8-bit CPU. It runs bare-metal programs (`.R88`) with no OS. This release includes the core, an emulator for Windows, macOS and Linux, the assembly SDK with the r88asm assembler, the C SDK and Starfall source from r88-backends v1.0-beta.3, demos and documentation as PDFs. C compiler toolchains are available separately from [r88-backends](https://github.com/SlithyMatt/r88-backends/releases/tag/v1.0-beta.3).
 
 ## Downloads
 | File | What it is |
