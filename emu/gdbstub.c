@@ -18,6 +18,7 @@ typedef SOCKET mr_socket;
 #include <sys/socket.h>
 #include <sys/select.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <arpa/inet.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -696,9 +697,14 @@ static int poll_once(struct mr_machine *machine, int *active)
 #endif
 			g->client = accept(g->listener, (struct sockaddr *)&peer, &length);
 			if (g->client != MR_INVALID_SOCKET) {
+				int one = 1;
+				/* Each reply is small and awaited: without this, Nagle's
+				   algorithm holds one until the last is acknowledged,
+				   which on Linux takes a delayed ACK (40 ms a step) */
+				setsockopt(g->client, IPPROTO_TCP, TCP_NODELAY,
+					   (const char *)&one, sizeof(one));
 #ifndef _WIN32
 #ifdef SO_NOSIGPIPE
-				int one = 1;
 				setsockopt(g->client, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
 #endif
