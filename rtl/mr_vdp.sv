@@ -275,6 +275,8 @@ wire [7:0] def_b = {4{init_idx[1:0]}};
 
 // ---------------------------------------------------------------------------
 // VRAM: four byte lanes; port A for the CPU (and init), port B for the renderer
+// A write must return its new data on port A, as in mr_tdpram: if it returns
+// the old data, Quartus builds a second copy of the whole RAM for port B.
 // ---------------------------------------------------------------------------
 wire        cpu_vram = mem_req && !mem_pal && !init_busy;
 wire [15:0] va_addr  = init_busy ? init_cnt : mem_addr[17:2];
@@ -290,8 +292,11 @@ generate
 		reg [7:0] qa = 8'd0, qb = 8'd0;
 		wire      we = init_busy || (cpu_vram && mem_we && (mem_addr[1:0] == gi));
 		always @(posedge clk) begin
-			if (we) ram[va_addr] <= va_wdata;
-			qa <= ram[va_addr];
+			if (we) begin
+				ram[va_addr] <= va_wdata;
+				qa <= va_wdata;
+			end
+			else qa <= ram[va_addr];
 		end
 		always @(posedge clk) qb <= ram[vb_addr];
 		assign va_q[gi] = qa;
