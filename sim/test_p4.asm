@@ -19,6 +19,10 @@
 ; RESULT+15  NMIs counted while the timer ran              expect 10
 ; RESULT+16  MOUSE_X (2 bytes), RESULT+18 MOUSE_Y (2 bytes)
 ; RESULT+20  MOUSE_WHEEL, RESULT+21 MOUSE_BTN
+; RESULT+22  VRAM page $8010 offset 0, after a DMA from page $800F   expect $B7
+; RESULT+23  VRAM page $801F offset $1FFF, written and read back    expect $A6
+; RESULT+24  VRAM page $800F offset $1FFF (no alias of it)          expect $48
+; RESULT+25  page $8020, past the end of VRAM                       expect $FF
 ; RESULT+30  progress: 1 DMA done, 2 waiting for the mouse, 3 finished
 ;
 ; SDRAM written by DMA:
@@ -27,6 +31,7 @@
 ;   $12200-$122FF  the test data reversed (source step -1)
 ;   $12300-$12303  read from an unmapped page: $FF
 ;   $12600-$126FF  the test data, copied from VRAM $0400 to $0C00 and back
+;   $12700-$127FF  the test data, through VRAM $1FF80 (across pages $800F-$8010)
 ; Save RAM $1FF0-$200F: the first 32 bytes of the test data, across the
 ; boundary of pages $8100 and $8101
 ;
@@ -121,6 +126,26 @@ start:
 	jsr dma_wait
 	COPY PAGE_VRAM, $0C00, 9, $0600, 256, 1, 1
 	jsr dma_wait
+
+	; VRAM above 128 KB: across pages $800F and $8010, and back to $12700
+	COPY 8, $0000, PAGE_VRAM+15, $1F80, 256, 1, 1
+	jsr dma_wait
+	COPY PAGE_VRAM+15, $1F80, 9, $0700, 256, 1, 1
+	jsr dma_wait
+	SET16 MMU_SLOT2, PAGE_VRAM+16
+	lda $4000
+	sta RESULT+22
+	SET16 MMU_SLOT2, PAGE_VRAM+31
+	SET8 $5FFF, $A6
+	lda $5FFF
+	sta RESULT+23
+	SET16 MMU_SLOT2, PAGE_VRAM+15
+	lda $5FFF
+	sta RESULT+24
+	SET16 MMU_SLOT2, PAGE_VRAM+32
+	lda $5FFF
+	sta RESULT+25
+	SET16 MMU_SLOT2, PAGE_VRAM
 
 	; Reversed: from $100FF down, to $12200 up
 	COPY 8, $00FF, 9, $0200, 256, $FFFF, 1

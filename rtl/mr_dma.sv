@@ -1,7 +1,7 @@
 // MiSTeRocket - DMA
 //
 // A channel that copies or fills bytes between physical addresses, given as
-// a page and an offset like the MMU's (page $0000-$0FFF SDRAM, $8000-$800F
+// a page and an offset like the MMU's (page $0000-$0FFF SDRAM, $8000-$801F
 // VRAM, $8100-$8103 Save RAM, $8200-$8201 the sprite table and palette,
 // $8300-$8301 the disk buffer; anything else reads $FF and ignores writes).
 // The core has two. Each address is 29 bits, {page, offset}:
@@ -50,7 +50,7 @@ module mr_dma (
 
 	output reg        l_req = 1'b0,
 	output reg  [1:0] l_tgt = 2'd0,		// 0: VRAM, 1: sprite table and palette, 2: Save RAM, 3: disk buffer
-	output reg [16:0] l_addr = 17'd0,
+	output reg [17:0] l_addr = 18'd0,
 	output reg        l_we = 1'b0,
 	output reg  [7:0] l_wdata = 8'd0,
 	input             l_grant,
@@ -70,7 +70,7 @@ reg        fill_mode = 1'b0, vb_mode = 1'b0;
 localparam [2:0] R_OPEN = 3'd7;
 function [2:0] region(input [28:0] a);
 	if (a[28:25] == 4'h0) region = 3'd0;
-	else if (a[28:17] == 12'h800) region = 3'd1;
+	else if (a[28:18] == 11'h400) region = 3'd1;
 	else if (a[28:14] == 15'h4100) region = 3'd2;
 	else if (a[28:15] == 14'h2040) region = 3'd3;
 	else if (a[28:14] == 15'h4180) region = 3'd4;
@@ -78,11 +78,11 @@ function [2:0] region(input [28:0] a);
 endfunction
 
 // Local-port address for each region
-function [16:0] laddr(input [2:0] r, input [28:0] a);
+function [17:0] laddr(input [2:0] r, input [28:0] a);
 	case (r)
-		3'd1: laddr = a[16:0];
-		3'd3: laddr = {2'd0, a[14:0]};
-		default: laddr = {3'd0, a[13:0]};
+		3'd1: laddr = a[17:0];
+		3'd3: laddr = {3'd0, a[14:0]};
+		default: laddr = {4'd0, a[13:0]};
 	endcase
 endfunction
 

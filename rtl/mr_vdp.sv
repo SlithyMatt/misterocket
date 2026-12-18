@@ -37,7 +37,7 @@
 // table that page $8200 shows.
 //
 // Memories (all on-chip):
-//   VRAM      128 KB in four byte-wide banks: the CPU reads and writes bytes,
+//   VRAM      256 KB in four byte-wide banks: the CPU reads and writes bytes,
 //             the renderer reads 32-bit words
 //   Sprites   512 x 8 bytes: entries 0-127 at CPU page $8200 offset
 //             $000-$3FF, and all 512 at page $8201 offset $000-$FFF
@@ -51,8 +51,8 @@
 // there until the next request.
 //
 // init clears VRAM and the sprite table to 0 and loads the default palette
-// (RGB 3-3-2: index bits 7-5 red, 4-2 green, 1-0 blue). It takes 32768 clocks
-// (0.33 ms), during which init_busy is high and CPU requests are ignored.
+// (RGB 3-3-2: index bits 7-5 red, 4-2 green, 1-0 blue). It takes 65536 clocks
+// (0.66 ms), during which init_busy is high and CPU requests are ignored.
 //
 // test_mode replaces the picture with a diagnostic pattern drawn through the
 // palette: 1 is a gradient from left to right (no program loaded), 2 a
@@ -69,7 +69,7 @@ module mr_vdp (
 	// CPU memory port
 	input             mem_req,
 	input             mem_pal,
-	input      [16:0] mem_addr,
+	input      [17:0] mem_addr,
 	input             mem_we,
 	input       [7:0] mem_wdata,
 	output      [7:0] mem_rdata,
@@ -135,11 +135,11 @@ reg  [7:0] bd_r = 8'd0, bd_d = 8'd0;		// backdrop for the line being drawn, and 
 reg  [9:0] irq_line = 10'd0;
 reg  [7:0] l_ctrl  [0:2];				// bits 1-0 depth, 2 bitmap, 3 16x16 tiles, 5-4 map width, 7-6 map height
 reg  [7:0] l_opt   [0:2];				// bits 3-0 bitmap palette offset, 4 line scroll table on
-reg [16:0] l_map   [0:2];				// tile map, or bitmap
-reg [16:0] l_tiles [0:2];
+reg [17:0] l_map   [0:2];				// tile map, or bitmap
+reg [17:0] l_tiles [0:2];
 reg [11:0] l_hs    [0:2];
 reg [11:0] l_vs    [0:2];
-reg [16:0] l_ls    [0:2];				// line scroll table
+reg [17:0] l_ls    [0:2];				// line scroll table
 reg        st_ovf = 1'b0, st_col = 1'b0;	// sprite overflow / collision in the last frame
 reg  [8:0] spr_base = 9'd0;				// first sprite table entry scanned
 reg  [9:0] spr_count = 10'd128;			// entries scanned (above 512 acts as 512)
@@ -148,11 +148,11 @@ initial begin
 	for (k = 0; k < 3; k = k + 1) begin
 		l_ctrl[k] = (k == 0) ? 8'h07 : 8'h00;		// layer 0: 8 bpp bitmap
 		l_opt[k] = 8'd0;
-		l_map[k] = 17'd0;
-		l_tiles[k] = 17'd0;
+		l_map[k] = 18'd0;
+		l_tiles[k] = 18'd0;
 		l_hs[k] = 12'd0;
 		l_vs[k] = 12'd0;
-		l_ls[k] = 17'd0;
+		l_ls[k] = 18'd0;
 	end
 end
 
@@ -168,11 +168,11 @@ always @(posedge clk) begin
 		for (k = 0; k < 3; k = k + 1) begin
 			l_ctrl[k] <= (k == 0) ? 8'h07 : 8'h00;
 			l_opt[k] <= 8'd0;
-			l_map[k] <= 17'd0;
-			l_tiles[k] <= 17'd0;
+			l_map[k] <= 18'd0;
+			l_tiles[k] <= 18'd0;
 			l_hs[k] <= 12'd0;
 			l_vs[k] <= 12'd0;
-			l_ls[k] <= 17'd0;
+			l_ls[k] <= 18'd0;
 		end
 	end
 	else if (reg_we) begin
@@ -195,17 +195,17 @@ always @(posedge clk) begin
 				4'h1: l_opt[rl] <= reg_wdata;
 				4'h2: l_map[rl][7:0] <= reg_wdata;
 				4'h3: l_map[rl][15:8] <= reg_wdata;
-				4'h4: l_map[rl][16] <= reg_wdata[0];
+				4'h4: l_map[rl][17:16] <= reg_wdata[1:0];
 				4'h5: l_tiles[rl][7:0] <= reg_wdata;
 				4'h6: l_tiles[rl][15:8] <= reg_wdata;
-				4'h7: l_tiles[rl][16] <= reg_wdata[0];
+				4'h7: l_tiles[rl][17:16] <= reg_wdata[1:0];
 				4'h8: l_hs[rl][7:0] <= reg_wdata;
 				4'h9: l_hs[rl][11:8] <= reg_wdata[3:0];
 				4'hA: l_vs[rl][7:0] <= reg_wdata;
 				4'hB: l_vs[rl][11:8] <= reg_wdata[3:0];
 				4'hC: l_ls[rl][7:0] <= reg_wdata;
 				4'hD: l_ls[rl][15:8] <= reg_wdata;
-				4'hE: l_ls[rl][16] <= reg_wdata[0];
+				4'hE: l_ls[rl][17:16] <= reg_wdata[1:0];
 				default: ;
 			endcase
 		end
@@ -236,17 +236,17 @@ always @(*) begin
 			4'h1: reg_rdata = l_opt[rl];
 			4'h2: reg_rdata = l_map[rl][7:0];
 			4'h3: reg_rdata = l_map[rl][15:8];
-			4'h4: reg_rdata = {7'd0, l_map[rl][16]};
+			4'h4: reg_rdata = {6'd0, l_map[rl][17:16]};
 			4'h5: reg_rdata = l_tiles[rl][7:0];
 			4'h6: reg_rdata = l_tiles[rl][15:8];
-			4'h7: reg_rdata = {7'd0, l_tiles[rl][16]};
+			4'h7: reg_rdata = {6'd0, l_tiles[rl][17:16]};
 			4'h8: reg_rdata = l_hs[rl][7:0];
 			4'h9: reg_rdata = {4'd0, l_hs[rl][11:8]};
 			4'hA: reg_rdata = l_vs[rl][7:0];
 			4'hB: reg_rdata = {4'd0, l_vs[rl][11:8]};
 			4'hC: reg_rdata = l_ls[rl][7:0];
 			4'hD: reg_rdata = l_ls[rl][15:8];
-			4'hE: reg_rdata = {7'd0, l_ls[rl][16]};
+			4'hE: reg_rdata = {6'd0, l_ls[rl][17:16]};
 			default: ;
 		endcase
 	end
@@ -255,15 +255,15 @@ end
 // ---------------------------------------------------------------------------
 // Initialization
 // ---------------------------------------------------------------------------
-reg [14:0] init_cnt = 15'd0;
+reg [15:0] init_cnt = 16'd0;
 
 always @(posedge clk) begin
 	if (init) begin
 		init_busy <= 1'b1;
-		init_cnt <= 15'd0;
+		init_cnt <= 16'd0;
 	end
 	else if (init_busy) begin
-		init_cnt <= init_cnt + 15'd1;
+		init_cnt <= init_cnt + 16'd1;
 		if (&init_cnt) init_busy <= 1'b0;
 	end
 end
@@ -277,16 +277,16 @@ wire [7:0] def_b = {4{init_idx[1:0]}};
 // VRAM: four byte lanes; port A for the CPU (and init), port B for the renderer
 // ---------------------------------------------------------------------------
 wire        cpu_vram = mem_req && !mem_pal && !init_busy;
-wire [14:0] va_addr  = init_busy ? init_cnt : mem_addr[16:2];
+wire [15:0] va_addr  = init_busy ? init_cnt : mem_addr[17:2];
 wire  [7:0] va_wdata = init_busy ? 8'd0 : mem_wdata;
 wire  [7:0] va_q [0:3];
-reg  [14:0] vb_addr = 15'd0;			// renderer word address
+reg  [15:0] vb_addr = 16'd0;			// renderer word address
 wire [31:0] vb_q;						// its data, two clocks after vb_addr is set
 
 genvar gi;
 generate
 	for (gi = 0; gi < 4; gi = gi + 1) begin : vram_lane
-		reg [7:0] ram [0:32767];
+		reg [7:0] ram [0:65535];
 		reg [7:0] qa = 8'd0, qb = 8'd0;
 		wire      we = init_busy || (cpu_vram && mem_we && (mem_addr[1:0] == gi));
 		always @(posedge clk) begin
@@ -307,12 +307,12 @@ endgenerate
 //   +0     X, bits 7-0          +1  bits 1-0: X bits 9-8 (X wraps at 1024)
 //   +2     Y, bits 7-0          +3  bits 1-0: Y bits 9-8 (Y wraps at 1024)
 //   +4     graphics address / 32, bits 7-0
-//   +5     bits 3-0: graphics address / 32, bits 11-8
+//   +5     bits 4-0: graphics address / 32, bits 12-8
 //   +6     bits 1-0 width, 3-2 height (8/16/32/64), 4: 8 bpp (else 4 bpp),
 //          5 H flip, 6 V flip
 //   +7     bits 3-0 palette offset (4 bpp), 5-4 priority, 7 on
 wire        cpu_sat  = mem_req && mem_pal && !init_busy && (mem_addr[13] || !mem_addr[10]);
-wire        sat_init = init_busy && (init_cnt[14:9] == 6'd0);
+wire        sat_init = init_busy && (init_cnt[15:9] == 7'd0);
 wire  [8:0] saa      = init_busy ? init_cnt[8:0] : mem_addr[13] ? mem_addr[11:3] : {2'd0, mem_addr[9:3]};
 wire  [7:0] sa_qa [0:7];
 reg   [8:0] sa_addr = 9'd0;			// renderer entry
@@ -341,7 +341,7 @@ reg [7:0] pal_g [0:255];
 reg [7:0] pal_b [0:255];
 
 wire       cpu_pal = mem_req && mem_pal && !init_busy && !mem_addr[13] && mem_addr[10];
-wire       pa_init = init_busy && (init_cnt[14:8] == 7'd0);
+wire       pa_init = init_busy && (init_cnt[15:8] == 8'd0);
 wire [7:0] pa_idx  = init_busy ? init_idx : mem_addr[9:2];
 wire       pa_we_r = pa_init || (cpu_pal && mem_we && mem_addr[1:0] == 2'd0);
 wire       pa_we_g = pa_init || (cpu_pal && mem_we && mem_addr[1:0] == 2'd1);
@@ -450,7 +450,7 @@ reg        r_hi = 1'b0;
 reg  [1:0] r_layer = 2'd0;
 reg        r_spr = 1'b0;
 wire [9:0] r_W = r_hi ? 10'd640 : 10'd320;
-reg [16:0] fbase [0:2];					// bitmap addresses for this frame
+reg [17:0] fbase [0:2];					// bitmap addresses for this frame
 reg        ovf_acc = 1'b0, col_acc = 1'b0;
 
 // The layer being drawn
@@ -458,14 +458,14 @@ reg  [1:0] ly_d = 2'd0;					// depth: 1 << ly_d bits per pixel
 reg        ly_bm = 1'b0, ly_t16 = 1'b0, ly_lse = 1'b0;
 reg  [1:0] ly_mw = 2'd0, ly_mh = 2'd0;
 reg  [3:0] ly_pal = 4'd0;
-reg [16:0] ly_map = 17'd0, ly_tiles = 17'd0, ly_ls = 17'd0;
+reg [17:0] ly_map = 18'd0, ly_tiles = 18'd0, ly_ls = 18'd0;
 reg [11:0] ly_hs = 12'd0, ly_vs = 12'd0;
 reg [15:0] ly_lsv = 16'd0;				// this line's entry in the line scroll table
 reg  [1:0] ly_lvl = 2'd0;
 reg [11:0] ly_xs = 12'd0, ly_ys = 12'd0;
 reg  [6:0] t_row = 7'd0, t_col = 7'd0;
 reg  [3:0] t_fy = 4'd0, t_fx = 4'd0;
-reg [16:0] t_rowbase = 17'd0;
+reg [17:0] t_rowbase = 18'd0;
 
 wire [2:0] tsh   = ly_t16 ? 3'd4 : 3'd3;				// log2 tile size
 wire [3:0] tmask = ly_t16 ? 4'd15 : 4'd7;
@@ -479,7 +479,7 @@ wire [3:0] t_nw  = (rbl <= 3'd2) ? 4'd1 : (rbl == 3'd3) ? 4'd2 : 4'd4;	// words 
 // Fetcher: fills the next chunk (a tile row, or 2-4 bytes of a bitmap)
 reg  [2:0] fs = F_IDLE;
 reg  [6:0] f_col = 7'd0;				// map column of the next tile
-reg [16:0] f_baddr = 17'd0;				// bitmap: address of the next chunk
+reg [17:0] f_baddr = 18'd0;				// bitmap: address of the next chunk
 reg        f_half = 1'b0;
 reg [15:0] f_ent = 16'd0;
 reg  [1:0] f_boff = 2'd0;
@@ -534,7 +534,7 @@ wire       ev_vis = sa_q[63] && (ev_dy < {3'd0, ev_hpx});
 reg  [6:0] sp_j = 7'd0;
 reg  [5:0] s_dy = 6'd0;
 reg  [9:0] s_x = 10'd0;
-reg [11:0] s_gfx = 12'd0;
+reg [12:0] s_gfx = 13'd0;
 reg  [1:0] s_ws = 2'd0, s_hs = 2'd0, s_pri = 2'd0;
 reg        s_b8 = 1'b0, s_hf = 1'b0, s_vf = 1'b0;
 reg  [3:0] s_pal = 4'd0;
@@ -651,7 +651,7 @@ always @(posedge clk) begin
 			ly_lvl <= r_layer + 2'd1;
 			ly_lsv <= 16'd0;
 			// Line scroll entry: a 16-bit word at table + 2 * line
-			vb_addr <= ({l_ls[r_layer][16:1], 1'b0} + {6'd0, r_line, 1'b0}) >> 2;
+			vb_addr <= ({l_ls[r_layer][17:1], 1'b0} + {6'd0, r_line, 1'b0}) >> 2;
 			ph <= P_LSW1;
 		end
 		P_LSW1: begin
@@ -668,7 +668,7 @@ always @(posedge clk) begin
 			ly_xs <= (ly_hs + ly_lsv[11:0]) & ((12'd1 << xbits) - 12'd1);
 			// Bitmap: line address = frame address + line * bytes per line
 			// (bytes per line = 5 << (depth + 3), x2 in high-res)
-			f_baddr <= {fbase[r_layer][16:2], 2'b00} + (({7'd0, r_line} * 17'd5) << ({1'b0, ly_d} + 3'd3 + {2'd0, r_hi}));
+			f_baddr <= {fbase[r_layer][17:2], 2'b00} + (({7'd0, r_line} * 18'd5) << ({1'b0, ly_d} + 3'd3 + {2'd0, r_hi}));
 			ph <= P_LC2;
 		end
 		P_LC2: begin
@@ -677,7 +677,7 @@ always @(posedge clk) begin
 			t_col <= ly_xs >> tsh;
 			t_fx <= ly_xs[3:0] & tmask;
 			f_col <= (ly_xs >> tsh) & cmask;
-			t_rowbase <= {ly_map[16:1], 1'b0} + ({10'd0, ly_ys >> tsh} << (4'd6 + {2'd0, ly_mw}));
+			t_rowbase <= {ly_map[17:1], 1'b0} + ({10'd0, ly_ys >> tsh} << (4'd6 + {2'd0, ly_mw}));
 			ex <= ly_bm ? 12'sd0 : -$signed({8'd0, ly_xs[3:0] & tmask});
 			fs <= ly_bm ? F_ADDR : F_MAP;
 			f_wr <= 4'd0;
@@ -708,7 +708,7 @@ always @(posedge clk) begin
 		P_SA1: ph <= P_SA2;
 		P_SA2: begin
 			s_x <= {sa_q[9:8], sa_q[7:0]};
-			s_gfx <= {sa_q[43:40], sa_q[39:32]};
+			s_gfx <= {sa_q[44:40], sa_q[39:32]};
 			s_ws <= sa_q[49:48];
 			s_hs <= sa_q[51:50];
 			s_b8 <= sa_q[52];
@@ -730,7 +730,7 @@ always @(posedge clk) begin
 			ph <= ((5'd1 << (s_rbl - 3'd2)) == 5'd1) ? P_SW : P_SF;
 		end
 		P_SF: begin
-			vb_addr <= vb_addr + 15'd1;
+			vb_addr <= vb_addr + 16'd1;
 			s_iss1 <= 1'b1;
 			s_i1 <= s_wi[3:0];
 			s_wi <= s_wi + 5'd1;
@@ -766,16 +766,16 @@ always @(posedge clk) begin
 			end
 			F_ADDR: begin
 				if (ly_bm) begin
-					vb_addr <= f_baddr[16:2];
+					vb_addr <= f_baddr[17:2];
 					f_boff <= f_baddr[1:0];
 					f_nw <= 4'd1;
 					f_hf <= 1'b0;
 					f_pal <= ly_pal;
 					f_n <= (ly_d == 2'd3) ? 5'd4 : (ly_d == 2'd2) ? 5'd8 : 5'd16;
-					f_baddr <= f_baddr + ((ly_d == 2'd0) ? 17'd2 : 17'd4);
+					f_baddr <= f_baddr + ((ly_d == 2'd0) ? 18'd2 : 18'd4);
 				end
 				else begin
-					vb_addr <= ({ly_tiles[16:2], 2'b00} + ({7'd0, f_ent[9:0]} << tbl)
+					vb_addr <= ({ly_tiles[17:2], 2'b00} + ({7'd0, f_ent[9:0]} << tbl)
 					           + ({13'd0, f_ent[11] ? (tmask - t_fy) : t_fy} << rbl)) >> 2;
 					f_boff <= ({2'd0, f_ent[11] ? (tmask - t_fy) : t_fy} << rbl);
 					f_nw <= t_nw;
@@ -791,7 +791,7 @@ always @(posedge clk) begin
 				fs <= (!ly_bm && t_nw != 4'd1) ? F_DAT : F_WAIT;
 			end
 			F_DAT: begin
-				vb_addr <= vb_addr + 15'd1;
+				vb_addr <= vb_addr + 16'd1;
 				iss_v1 <= 1'b1;
 				iss_i1 <= f_wi;
 				f_wi <= f_wi + 4'd1;

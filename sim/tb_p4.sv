@@ -126,6 +126,14 @@ initial begin
 	h.check("VRAM -> VRAM -> SDRAM: bad bytes", bad, 0);
 	bad = 0;
 	for (i = 0; i < 256; i = i + 1)
+		if (h.chip.peek(25'h12700 + i) !== (i ^ 8'h37)) bad = bad + 1;
+	h.check("DMA across VRAM pages $800F-$8010 and back: bad bytes", bad, 0);
+	h.check("VRAM page $8010", result(22), 8'hB7);
+	h.check("VRAM page $801F readback", result(23), 8'hA6);
+	h.check("VRAM page $800F is separate", result(24), 8'h48);
+	h.check("page $8020 is open bus", result(25), 8'hFF);
+	bad = 0;
+	for (i = 0; i < 256; i = i + 1)
 		if (h.chip.peek(25'h12200 + i) !== ((255 - i) ^ 8'h37)) bad = bad + 1;
 	h.check("reversed (step -1): bad bytes", bad, 0);
 	bad = 0;

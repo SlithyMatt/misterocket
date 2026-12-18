@@ -204,13 +204,13 @@ reg  [7:0] rq_wd = 8'h00;
 wire [15:0] rq_page = page[rq_a[15:13]];
 wire        rq_io   = (rq_a[15:8] == 8'hFE);
 wire        rq_sd   = !rq_io && (rq_page[15:12] == 4'h0);
-wire        rq_vram = !rq_io && (rq_page[15:4] == 12'h800);
+wire        rq_vram = !rq_io && (rq_page[15:5] == 11'h400);	// pages $8000-$801F
 wire        rq_palp = !rq_io && (rq_page[15:1] == 15'h4100);	// pages $8200-$8201
 wire        rq_save = !rq_io && (rq_page[15:2] == 14'h2040);	// pages $8100-$8103
 wire        rq_disk = !rq_io && (rq_page[15:1] == 15'h4180);	// pages $8300-$8301
 wire        rq_bootv = boot_vec && rq_rd && (rq_a[15:1] == 15'h7FFF);
 wire [24:0] rq_sd_addr = {rq_page[11:0], rq_a[12:0]};
-wire [16:0] rq_vdp_addr = (rq_palp || rq_disk) ? {3'd0, rq_page[0], rq_a[12:0]} : rq_save ? {2'd0, rq_page[1:0], rq_a[12:0]} : {rq_page[3:0], rq_a[12:0]};
+wire [17:0] rq_vdp_addr = (rq_palp || rq_disk) ? {4'd0, rq_page[0], rq_a[12:0]} : rq_save ? {3'd0, rq_page[1:0], rq_a[12:0]} : {rq_page[4:0], rq_a[12:0]};
 
 // Interrupt and system state (registers described below)
 reg  [7:0] irq_enable = 8'h00;
@@ -366,7 +366,7 @@ wire sd_step_done = sd_done && rq_acc_wait && sd_wait;
 wire        vdp_req = act && (rq_vram || rq_palp || rq_save || rq_disk);
 wire  [7:0] vdp_mem_rdata, save_rdata, disk_rdata;
 reg         vq_req = 1'b0, vq_pal = 1'b0, vq_save = 1'b0, vq_disk = 1'b0, vq_we = 1'b0;
-reg  [16:0] vq_addr = 17'd0;
+reg  [17:0] vq_addr = 18'd0;
 reg   [7:0] vq_wd = 8'h00;
 
 always @(posedge clk) begin
@@ -382,7 +382,7 @@ end
 // Targets: 0 VRAM, 1 sprite table and palette, 2 Save RAM, 3 disk buffer
 wire        d0_l_req, d0_l_we, d1_l_req, d1_l_we;
 wire  [1:0] d0_l_tgt, d1_l_tgt;
-wire [16:0] d0_l_addr, d1_l_addr;
+wire [17:0] d0_l_addr, d1_l_addr;
 wire  [7:0] d0_l_wdata, d1_l_wdata;
 reg         l_rr = 1'b0;				// channel 1 went last
 wire        dl_1 = d1_l_req && (!d0_l_req || !l_rr);	// channel 1's turn
@@ -390,7 +390,7 @@ wire        dl_grant = (d0_l_req || d1_l_req) && !vq_req;
 wire        d0_l_grant = dl_grant && !dl_1;
 wire        d1_l_grant = dl_grant && dl_1;
 wire  [1:0] dl_tgt   = dl_1 ? d1_l_tgt : d0_l_tgt;
-wire [16:0] dl_addr  = dl_1 ? d1_l_addr : d0_l_addr;
+wire [17:0] dl_addr  = dl_1 ? d1_l_addr : d0_l_addr;
 wire        dl_we    = dl_1 ? d1_l_we : d0_l_we;
 wire  [7:0] dl_wdata = dl_1 ? d1_l_wdata : d0_l_wdata;
 
@@ -409,7 +409,7 @@ wire  [7:0] dma_l_rdata = (dl_sel2 == 2'd2) ? save_rdata : (dl_sel2 == 2'd3) ? d
 
 wire        lm_req  = vq_req ? (!vq_save && !vq_disk) : (dl_grant && !dl_tgt[1]);	// to the VDP
 wire        lm_pal  = vq_req ? vq_pal : (dl_tgt == 2'd1);
-wire [16:0] lm_addr = vq_req ? vq_addr : dl_addr;
+wire [17:0] lm_addr = vq_req ? vq_addr : dl_addr;
 wire        lm_we   = vq_req ? vq_we : dl_we;
 wire  [7:0] lm_wd   = vq_req ? vq_wd : dl_wdata;
 wire        save_we = vq_req ? (vq_save && vq_we) : (dl_grant && dl_tgt == 2'd2 && dl_we);

@@ -16,7 +16,7 @@ always #5 clk = ~clk;
 
 reg         init = 1'b0;
 reg         mem_req = 1'b0, mem_pal = 1'b0, mem_we = 1'b0;
-reg  [16:0] mem_addr = 17'd0;
+reg  [17:0] mem_addr = 18'd0;
 reg   [7:0] mem_wdata = 8'd0;
 reg   [5:0] reg_addr = 6'd0;
 reg         reg_we = 1'b0;
@@ -50,12 +50,12 @@ endtask
 // ---------------------------------------------------------------------------
 // Shadow state: what the model draws from
 // ---------------------------------------------------------------------------
-reg  [7:0] vram [0:131071];
+reg  [7:0] vram [0:262143];
 reg  [7:0] sat  [0:1023];
 reg  [7:0] palr [0:255], palg [0:255], palb [0:255];
 reg  [7:0] s_ctrl = 8'h01, s_back = 8'd0;
 reg  [7:0] s_lctrl [0:2], s_lopt [0:2];
-reg [16:0] s_lmap [0:2], s_ltiles [0:2], s_lls [0:2];
+reg [17:0] s_lmap [0:2], s_ltiles [0:2], s_lls [0:2];
 reg [11:0] s_lhs [0:2], s_lvs [0:2];
 
 task reg_w(input [5:0] a, input [7:0] d);
@@ -69,7 +69,7 @@ task reg_w(input [5:0] a, input [7:0] d);
 	end
 endtask
 
-task mem_w(input pal, input [16:0] a, input [7:0] d);
+task mem_w(input pal, input [17:0] a, input [7:0] d);
 	begin
 		@(posedge clk);
 		mem_req <= 1'b1;
@@ -92,8 +92,8 @@ task set_ctrl(input [7:0] c, input [7:0] back);
 	end
 endtask
 
-task set_layer(input integer n, input [7:0] c, input [7:0] opt, input [16:0] map, input [16:0] tiles,
-               input [11:0] hs, input [11:0] vs, input [16:0] ls);
+task set_layer(input integer n, input [7:0] c, input [7:0] opt, input [17:0] map, input [17:0] tiles,
+               input [11:0] hs, input [11:0] vs, input [17:0] ls);
 	reg [5:0] b;
 	begin
 		s_lctrl[n] = c; s_lopt[n] = opt; s_lmap[n] = map; s_ltiles[n] = tiles;
@@ -103,28 +103,28 @@ task set_layer(input integer n, input [7:0] c, input [7:0] opt, input [16:0] map
 		reg_w(b + 1, opt);
 		reg_w(b + 2, map[7:0]);
 		reg_w(b + 3, map[15:8]);
-		reg_w(b + 4, {7'd0, map[16]});
+		reg_w(b + 4, {6'd0, map[17:16]});
 		reg_w(b + 5, tiles[7:0]);
 		reg_w(b + 6, tiles[15:8]);
-		reg_w(b + 7, {7'd0, tiles[16]});
+		reg_w(b + 7, {6'd0, tiles[17:16]});
 		reg_w(b + 8, hs[7:0]);
 		reg_w(b + 9, {4'd0, hs[11:8]});
 		reg_w(b + 10, vs[7:0]);
 		reg_w(b + 11, {4'd0, vs[11:8]});
 		reg_w(b + 12, ls[7:0]);
 		reg_w(b + 13, ls[15:8]);
-		reg_w(b + 14, {7'd0, ls[16]});
+		reg_w(b + 14, {6'd0, ls[17:16]});
 	end
 endtask
 
 // One sprite: X, Y, graphics address / 32, size and flags (table byte 6),
 // palette/priority/on (byte 7)
-task set_sprite(input integer i, input [9:0] x, input [9:0] y, input [11:0] gfx, input [7:0] b6, input [7:0] b7);
+task set_sprite(input integer i, input [9:0] x, input [9:0] y, input [12:0] gfx, input [7:0] b6, input [7:0] b7);
 	reg [7:0] e [0:7];
 	integer j;
 	begin
 		e[0] = x[7:0]; e[1] = {6'd0, x[9:8]}; e[2] = y[7:0]; e[3] = {6'd0, y[9:8]};
-		e[4] = gfx[7:0]; e[5] = {4'd0, gfx[11:8]}; e[6] = b6; e[7] = b7;
+		e[4] = gfx[7:0]; e[5] = {3'd0, gfx[12:8]}; e[6] = b6; e[7] = b7;
 		for (j = 0; j < 8; j = j + 1) begin
 			sat[i * 8 + j] = e[j];
 			mem_w(1'b1, i * 8 + j, e[j]);
@@ -148,7 +148,7 @@ task random_vram(input integer seed);
 	reg [7:0] d;
 	begin
 		s = seed;
-		for (a = 0; a < 131072; a = a + 1) begin
+		for (a = 0; a < 262144; a = a + 1) begin
 			d = $random(s);
 			vram[a] = d;
 			case (a % 4)
@@ -167,9 +167,9 @@ task random_palette(input integer seed);
 		s = seed;
 		for (i = 0; i < 256; i = i + 1) begin
 			palr[i] = $random(s); palg[i] = $random(s); palb[i] = $random(s);
-			mem_w(1'b1, 17'h400 + i * 4, palr[i]);
-			mem_w(1'b1, 17'h401 + i * 4, palg[i]);
-			mem_w(1'b1, 17'h402 + i * 4, palb[i]);
+			mem_w(1'b1, 18'h400 + i * 4, palr[i]);
+			mem_w(1'b1, 18'h401 + i * 4, palg[i]);
+			mem_w(1'b1, 18'h402 + i * 4, palb[i]);
 		end
 	end
 endtask
@@ -178,7 +178,7 @@ endtask
 // Reference model
 // ---------------------------------------------------------------------------
 function [7:0] vb(input integer a);
-	vb = vram[a & 32'h1FFFF];
+	vb = vram[a & 32'h3FFFF];
 endfunction
 
 // Pixel n of packed pixels starting at byte address a (leftmost pixel in the
@@ -207,7 +207,7 @@ function [8:0] layer_pix(input integer n, input integer x, input integer y);
 		layer_pix = 9'd0;
 		if (c[2]) begin
 			// Bitmap
-			a = (s_lmap[n] & 32'h1FFFC) + y * (m_W * bpp / 8);
+			a = (s_lmap[n] & 32'h3FFFC) + y * (m_W * bpp / 8);
 			p = packed_pix(a, x, bpp);
 			idx = (d == 3) ? p : {s_lopt[n][3:0], p[3:0]};
 		end
@@ -219,7 +219,7 @@ function [8:0] layer_pix(input integer n, input integer x, input integer y);
 			hpx = (32 << mh) * T;
 			lsv = 0;
 			if (s_lopt[n][4]) begin
-				ea = (s_lls[n] & 32'h1FFFE) + 2 * y;
+				ea = (s_lls[n] & 32'h3FFFE) + 2 * y;
 				lsv = vb(ea) | (vb(ea + 1) << 8);
 			end
 			py = ((s_lvs[n] + y) & 12'hFFF) & (hpx - 1);
@@ -227,13 +227,13 @@ function [8:0] layer_pix(input integer n, input integer x, input integer y);
 			px = ((((s_lhs[n] + lsv) & 12'hFFF) & (wpx - 1)) + x) & (wpx - 1);
 			col = px / T; fx = px % T;
 			row = py / T; fy = py % T;
-			ea = (s_lmap[n] & 32'h1FFFE) + 2 * (row * (32 << mw) + col);
+			ea = (s_lmap[n] & 32'h3FFFE) + 2 * (row * (32 << mw) + col);
 			ent = vb(ea) | (vb(ea + 1) << 8);
 			tile = ent & 10'h3FF;
 			rx = ent[10] ? T - 1 - fx : fx;
 			ry = ent[11] ? T - 1 - fy : fy;
 			rb = T * bpp / 8;
-			a = (s_ltiles[n] & 32'h1FFFC) + tile * T * rb + ry * rb;
+			a = (s_ltiles[n] & 32'h3FFFC) + tile * T * rb + ry * rb;
 			p = packed_pix(a, rx, bpp);
 			idx = (d == 3) ? p : {ent[15:12], p[3:0]};
 		end
@@ -287,7 +287,7 @@ function [10:0] sprite_pix(input integer x, input integer y);
 				src = b6[5] ? w - 1 - k : k;
 				bpp = b6[4] ? 8 : 4;
 				rb = w * bpp / 8;
-				a = {sat[i * 8 + 5][3:0], sat[i * 8 + 4]} * 32 + ry * rb;
+				a = {sat[i * 8 + 5][4:0], sat[i * 8 + 4]} * 32 + ry * rb;
 				p = packed_pix(a, src, bpp);
 				if (p != 0) begin
 					if (found) m_col = 1'b1;
@@ -420,9 +420,9 @@ initial begin
 	random_palette(2);
 
 	$display("--- 1: low-res, three tile/bitmap layers and 40 sprites");
-	set_layer(0, 8'b01_01_0_0_10, 8'h00, 17'h00100, 17'h04000, 12'd37, 12'd21, 17'd0);	// 8x8 4bpp, 64x32
-	set_layer(1, 8'b00_00_1_0_11, 8'h10, 17'h10002, 17'h08000, 12'd5, 12'd300, 17'h1F000);	// 16x16 8bpp, 32x32, line scroll
-	set_layer(2, 8'b00_00_0_1_01, 8'h05, 17'h18000, 17'd0, 12'd0, 12'd0, 17'd0);		// bitmap 2bpp, palette 5
+	set_layer(0, 8'b01_01_0_0_10, 8'h00, 18'h00100, 18'h04000, 12'd37, 12'd21, 18'd0);	// 8x8 4bpp, 64x32
+	set_layer(1, 8'b00_00_1_0_11, 8'h10, 18'h10002, 18'h08000, 12'd5, 12'd300, 18'h1F000);	// 16x16 8bpp, 32x32, line scroll
+	set_layer(2, 8'b00_00_0_1_01, 8'h05, 18'h18000, 18'd0, 12'd0, 12'd0, 18'd0);		// bitmap 2bpp, palette 5
 	s = 100;
 	for (i = 0; i < 40; i = i + 1)
 		set_sprite(i, $random(s), $random(s) % 280, $random(s), $random(s) & 8'h7F, $random(s) | 8'h80);
@@ -431,9 +431,9 @@ initial begin
 
 	$display("--- 2: high-res, 1bpp bitmap, 2bpp and 8bpp tiles, 30 sprites");
 	clear_sprites;
-	set_layer(0, 8'b00_00_0_1_00, 8'h03, 17'h00004, 17'd0, 12'd0, 12'd0, 17'd0);		// bitmap 1bpp, palette 3
-	set_layer(1, 8'b01_10_1_0_01, 8'h10, 17'h02000, 17'h0C000, 12'd1500, 12'd77, 17'h1E002);	// 16x16 2bpp, 128x64, line scroll
-	set_layer(2, 8'b00_00_0_0_11, 8'h00, 17'h14000, 17'h06000, 12'd3, 12'd250, 17'd0);	// 8x8 8bpp, 32x32
+	set_layer(0, 8'b00_00_0_1_00, 8'h03, 18'h00004, 18'd0, 12'd0, 12'd0, 18'd0);		// bitmap 1bpp, palette 3
+	set_layer(1, 8'b01_10_1_0_01, 8'h10, 18'h02000, 18'h0C000, 12'd1500, 12'd77, 18'h1E002);	// 16x16 2bpp, 128x64, line scroll
+	set_layer(2, 8'b00_00_0_0_11, 8'h00, 18'h14000, 18'h06000, 12'd3, 12'd250, 18'd0);	// 8x8 8bpp, 32x32
 	s = 200;
 	for (i = 0; i < 30; i = i + 1)
 		set_sprite(i * 4, $random(s) % 700, $random(s) % 520, $random(s), $random(s) & 8'h7F, $random(s) | 8'h80);
@@ -442,9 +442,9 @@ initial begin
 
 	$display("--- 3: low-res, 4bpp bitmap, 2bpp and 1bpp tiles, map sizes 128x128 and 32x128");
 	clear_sprites;
-	set_layer(0, 8'b00_00_0_1_10, 8'h0C, 17'h00008, 17'd0, 12'd0, 12'd0, 17'd0);		// bitmap 4bpp
-	set_layer(1, 8'b10_10_0_0_01, 8'h00, 17'h04000, 17'h12000, 12'd999, 12'd1023, 17'd0);	// 8x8 2bpp, 128x128
-	set_layer(2, 8'b10_00_1_0_00, 8'h00, 17'h1C000, 17'h1A000, 12'd4000, 12'd17, 17'd0);	// 16x16 1bpp, 32x128
+	set_layer(0, 8'b00_00_0_1_10, 8'h0C, 18'h00008, 18'd0, 12'd0, 12'd0, 18'd0);		// bitmap 4bpp
+	set_layer(1, 8'b10_10_0_0_01, 8'h00, 18'h04000, 18'h12000, 12'd999, 12'd1023, 18'd0);	// 8x8 2bpp, 128x128
+	set_layer(2, 8'b10_00_1_0_00, 8'h00, 18'h1C000, 18'h1A000, 12'd4000, 12'd17, 18'd0);	// 16x16 1bpp, 32x128
 	set_ctrl(8'h07, 8'h00);
 	check_frame("test 3");
 
@@ -457,9 +457,19 @@ initial begin
 
 	$display("--- 5: the default: an 8bpp bitmap, layer 0 only");
 	clear_sprites;
-	set_layer(0, 8'h07, 8'h00, 17'h00000, 17'd0, 12'd0, 12'd0, 17'd0);
+	set_layer(0, 8'h07, 8'h00, 18'h00000, 18'd0, 12'd0, 12'd0, 18'd0);
 	set_ctrl(8'h01, 8'h00);
 	check_frame("test 5");
+
+	$display("--- 6: VRAM above 128 KB: a bitmap across $20000, tiles, line scroll, sprites, wrapping at 256 KB");
+	set_layer(0, 8'h07, 8'h00, 18'h18000, 18'd0, 12'd0, 12'd0, 18'd0);						// bitmap 8bpp
+	set_layer(1, 8'b01_01_0_0_10, 8'h10, 18'h3F000, 18'h3C000, 12'd37, 12'd21, 18'h2E002);	// 8x8 4bpp, 64x64, both wrap
+	set_layer(2, 8'b00_00_1_0_01, 8'h00, 18'h2A000, 18'h31000, 12'd5, 12'd300, 18'd0);		// 16x16 2bpp
+	s = 400;
+	for (i = 0; i < 40; i = i + 1)
+		set_sprite(i, $random(s), $random(s) % 280, $random(s) | 13'h1000, $random(s) & 8'h7F, $random(s) | 8'h80);
+	set_ctrl(8'h0F, 8'h42);
+	check_frame("test 6");
 
 	if (errors == 0) $display("PASS: all %0d checks passed", checks);
 	else $display("FAIL: %0d of %0d checks failed", errors, checks);
