@@ -1,6 +1,4 @@
-# MiSTeRocket Architecture (Draft)
-
-**Status:** draft. The main decisions are made (see section 13). Numbers marked *(TBD)* depend on timing closure or FPGA resource use and will be fixed once the first build fits.
+# MiSTeRocket Architecture
 
 MiSTeRocket is an original game console core for the [MiSTer](https://github.com/MiSTer-devel) (DE10-Nano) built around the [ROCKET88](https://github.com/SlithyMatt/rocket88) CPU. Unlike the Rocket88 Computer reference system, it has **no boot ROM and no resident OS**. The user loads a program file from the OSD, the core copies it into memory at a fixed address, and the CPU starts running it there. Each program brings its own "kernel": interrupt handlers, drivers and any library code it needs.
 
@@ -47,16 +45,16 @@ Everything shown is in the `emu` module. The MiSTer `sys/` framework (from `Temp
 
 | Clock | Frequency | Used for |
 |-------|-----------|----------|
-| `clk_sys` | 100 MHz *(TBD: 96-114 MHz)* | Bus, MMU, VDP, APU, SDRAM controller |
+| `clk_sys` | 100 MHz | Bus, MMU, VDP, APU, SDRAM controller |
 | SDRAM clock | `clk_sys`, phase-shifted | SDRAM chip |
 | CPU step enable | at most `clk_sys` / 8 = **12.5 MHz** | One ROCKET88 microcode step per enable |
 | Pixel enable | `clk_sys` / 16 = 6.25 MHz (low-res), / 4 = 25 MHz (high-res) | Video timing |
 
 ROCKET88 runs one microcode step per clock, and a typical instruction takes 2 cycles (4 steps). At 12.5 MHz that is about **3.1 million instructions per second**. Its 16-bit register pairs and DD/EE shadow registers make it roughly comparable to a 6502 at 8-10 MHz for game code.
 
-**Wait states:** ROCKET88 has no READY pin, so the bus stalls the CPU by withholding its step enable. A step never starts until its memory access is complete. An SDRAM access starts as soon as the CPU's outputs have settled (2 clocks into the step), and the CPU takes the read data straight from the SDRAM controller's capture register. SDRAM reads therefore take 11 clocks, and reads of VRAM, the tables, Save RAM and the disk buffer take 9. All other steps take 8, including SDRAM writes, which are posted. An access that collides with a refresh waits up to 7 more clocks. The phase 1 test program averages **12.0 MHz**.
+**Wait states:** ROCKET88 has no READY pin, so the bus stalls the CPU by withholding its step enable. A step never starts until its memory access is complete. An SDRAM access starts as soon as the CPU's outputs have settled (2 clocks into the step), and the CPU takes the read data straight from the SDRAM controller's capture register. SDRAM reads therefore take 11 clocks, and reads of VRAM, the tables, Save RAM and the disk buffer take 9. All other steps take 8, including SDRAM writes, which are posted. An access that collides with a refresh waits up to 7 more clocks. The core's test program averages **11.8 MHz** in simulation.
 
-**Upstream CPU interface (done in the rocket88 repo):** the `Rocket88` module has a `clkEn` input and a split data bus (`dIn`/`dOut`). The core is clocked directly by `clk_sys`, and the bus asserts `clkEn` once per step, so there is no derived clock. The ISA and microcode are unchanged. The microcode dump is identical, and the CPU testbench passes with the clock enable switching.
+**CPU interface:** the `Rocket88` module has a `clkEn` input and a split data bus (`dIn`/`dOut`). The core is clocked directly by `clk_sys`, and the bus asserts `clkEn` once per step, so there is no derived clock. The ISA and microcode are the same as the original ROCKET88's.
 
 ---
 
@@ -67,7 +65,7 @@ ROCKET88 runs one microcode step per clock, and a typical instruction takes 2 cy
 | Region | Size | Technology | Notes |
 |--------|------|-----------|-------|
 | Main RAM | 32 MB | SDRAM | The program image is loaded at physical address 0. Everything after it is free RAM. 32 MB is the standard MiSTer module and also the cap: larger modules work, but only their first 32 MB is used. |
-| VRAM | 128 KB *(TBD)* | BRAM | Tiles, maps, bitmaps and sprite graphics. It is dual-ported, so the VDP never waits. |
+| VRAM | 128 KB | BRAM | Tiles, maps, bitmaps and sprite graphics. It is dual-ported, so the VDP never waits. |
 | Sprite attribute table | 4 KB | BRAM | 512 sprites × 8 bytes |
 | Palette | 1 KB | BRAM | 256 colors × RGB888, at a 4-byte stride |
 | Save RAM | 32 KB | BRAM | Backed by a `.sav` file on the SD card through the MiSTer save mechanism |
@@ -119,7 +117,7 @@ The OSD **Reset** option restarts the CPU at $0000 without reloading the file, s
 
 The format is a raw binary with the extension `.R88`. Byte 0 of the file is loaded at physical SDRAM address 0, which is CPU address $0000 at reset. There is no header, so `r88asm` output with `.org $0000` loads directly. Larger games put their assets after the first 64 KB and reach them by banking, using the physical address of each asset (file offset = physical address).
 
-The maximum image size is 32 MB minus a reserved area *(TBD)*. MiSTer downloads run at several MB/s, so even a large image loads in a few seconds.
+The maximum image size is the full 32 MB of SDRAM; nothing is reserved. MiSTer downloads run at several MB/s, so even a large image loads in a few seconds.
 
 ---
 
@@ -214,11 +212,12 @@ Saving works like a cartridge's battery-backed RAM, written through to the SD ca
 - A restart keeps Save RAM. Loading another program drops a write-back that hasn't happened yet, since MiSTer then mounts the new program's file.
 
 **Data disk:** for data larger than SDRAM, or a save format of its own, a program reads and writes a data file in 512-byte blocks. The user chooses the file with the OSD's **Mount Data** (the `SC1` entry: SD image 1), and MiSTer remembers it and mounts it again whenever the core starts. Blocks move through a 16 KB buffer (pages $8300-$8301) that the CPU and DMA reach like other memory, and a command can stream through it, the buffer block wrapping around. MiSTer gives a core block access to a mounted file only, not files by name or folders, so a game's data is one file, which must already exist at its full size.
+
 ---
 
 ## 10. I/O Page Map ($FE00-$FEFF)
 
-These are the registers; their bit-level layout will be documented in `docs/IO.md` as each block is implemented.
+These are the register blocks. [IO.md](IO.md) documents every register, bit by bit.
 
 | Range | Block |
 |-------|-------|
@@ -230,7 +229,7 @@ These are the registers; their bit-level layout will be documented in `docs/IO.m
 | $FEA0-$FEBF | DMA channel 1 |
 | $FEC0-$FEDF | Input: controllers, analog, keyboard FIFO, mouse |
 | $FEE0-$FEEF | Data disk |
-| $FEF0-$FEFF | Reserved / debug (for example, a write port that shows a byte in the OSD status). The core reads 0 here. mremu's `--semihost` uses $FEF0-$FEF7 for test programs (emu/README.md). |
+| $FEF0-$FEFF | Not used by the core, which reads 0 here. mremu's `--semihost` uses $FEF0-$FEF7 for test programs (emu/README.md). |
 
 **Interrupts:** IRQ is the OR of the enabled sources (frame, raster, each DMA channel done, data disk command done, PCM end, FM timer, keyboard). NMI comes only from an optional programmable timer: a program sets an interval and starts it, and the timer then raises NMI each time the interval elapses. The timer is stopped after reset, so a program that never starts it never sees an NMI.
 
@@ -260,22 +259,24 @@ misterocket/
 ├── sdk/                    The SDK: definitions (misterocket.inc), startup, the library, the 8x8 font
 ├── emu/                    mremu, an emulator of the whole core (C and SDL2)
 ├── demo/                   Demos and the bring-up test (sources; the .R88 files are in each release)
-├── tools/                  Generators (the font)
+├── tools/                  Generators (the font, the demo picture, the PDF docs) and the release packaging
 ├── docs/                   This document and IO.md
 └── output_files/           Quartus output: the .rbf files (not kept in git)
 ```
 
 ---
 
-## 12. Development Phases
+## 12. Development History
 
-1. **Bring-up:** the Template_MiSTer skeleton, the CPU with the MMU over SDRAM, the program loader, the I/O page, a minimal 320×240 bitmap layer, the frame IRQ, and the joystick and keyboard. Milestone: a hand-assembled `.R88` program draws to the screen and reads input on real hardware.
-2. **VDP:** tile layers, scrolling, sprites, palette, the raster IRQ, high-res mode.
-3. **APU:** PSG, then PCM streaming, then jt51 FM, then the mixer.
+The core was built in phases, and all of it runs on hardware:
+
+1. **Bring-up:** the CPU with the MMU over SDRAM, the program loader, the I/O page, a 320×240 bitmap layer, the frame IRQ, and the controllers and keyboard.
+2. **VDP:** tile layers, scrolling, sprites, the palette, the raster IRQ and the high-res mode.
+3. **APU:** PSG, PCM streaming, jt51 FM and the mixer.
 4. **DMA and Save RAM,** plus the NMI timer and the mouse.
-5. **More hardware:** a second DMA channel, the sprite multiplexer (512 sprites), and the data disk for streaming large files.
-6. **SDK:** done. The [SDK](../sdk) gives assembly programs startup code, a calling convention and a library (interrupts, arithmetic, memory, text, input, video, sound, the data disk and Save RAM), with `r88asm` extended for it (`.include`, conditional assembly, `.ifused`). [mremu](../emu) emulates the whole core on a PC. The demos are built with the SDK and run on hardware and in the emulator.
-7. **Next:** a gcc and/or LLVM backend for higher-level languages, following the SDK's calling convention.
+5. **More hardware:** the second DMA channel, the sprite multiplexer (512 sprites), and the data disk for streaming large files.
+6. **SDK and emulator:** the [SDK](../sdk) gives assembly programs startup code, a calling convention and a library (interrupts, arithmetic, memory, text, input, video, sound, the data disk and Save RAM), with `r88asm` extended for it (`.include`, conditional assembly, `.ifused`). [mremu](../emu) emulates the whole core on a PC.
+7. **C:** GCC and Clang compile C for MiSTeRocket, following the SDK's calling convention, and the SDK can be called from C (see the [C API reference](../sdk/C_API.md)). The compilers are in the [r88-backends](https://github.com/SlithyMatt/r88-backends) repository.
 
 ---
 
@@ -295,11 +296,7 @@ misterocket/
 | Save RAM | 32 KB, to leave block RAM for other uses |
 | Bulk data | Streamed from a data file on the SD card (the data disk), not kept in DDR3 |
 | Data disk | One file per session, chosen in the OSD and remembered by MiSTer; block access only, since MiSTer gives cores no file names or folders |
-| Sprites | 512 in the table; SPR_BASE and SPR_COUNT choose which are scanned for each line, 0 and 128 at reset so phase 2 programs see no change |
+| Sprites | 512 in the table; SPR_BASE and SPR_COUNT choose which are scanned for each line, 0 and 128 at reset which scans sprites 0-127, the ones page $8200 shows |
 | Calling convention | Arguments in A (8-bit), BC, DD, EE, then pseudo-registers R0-R7 at $FF00; results in A or BC (and DD); R8-R15 kept by the callee. Chosen so that compiled code can call the SDK (see [sdk/README.md](../sdk/README.md)). |
 | SDK packaging | Source included with `.include`; each library routine is in an `.ifused` block, so a program gets only what it uses, and its own label replaces a library routine of the same name |
 | Emulator | C99 and SDL2, built with gcc like `r88asm`; the YM2151 is Nuked-OPM, which is cycle-accurate like jt51 |
-
-## 14. Open Questions
-
-None at the moment.

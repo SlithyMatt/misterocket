@@ -1,6 +1,6 @@
 # MiSTeRocket Programmer's Reference
 
-This covers the hardware implemented so far (phases 1 to 5: the system, video, audio, two DMA channels, Save RAM, the NMI timer, the mouse, the sprite multiplexer and the data disk). [ARCHITECTURE.md](ARCHITECTURE.md) describes the full planned design. Register names match [sdk/misterocket.inc](../sdk/misterocket.inc).
+This covers all of the hardware: the system, video, audio, two DMA channels, Save RAM, the NMI timer, the input devices, the sprite multiplexer and the data disk. [ARCHITECTURE.md](ARCHITECTURE.md) describes the design. Register names match [sdk/misterocket.inc](../sdk/misterocket.inc).
 
 ## Program Files and Boot
 A program is a raw binary with the extension `.R88`, loaded from the OSD with **Load Program**. Byte 0 of the file goes to SDRAM address 0, and every later byte goes to the SDRAM address equal to its file offset, up to 32 MB.
