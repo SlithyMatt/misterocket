@@ -258,6 +258,15 @@ reg        r_play = 1'b0, r_lp = 1'b0, r_16 = 1'b0, r_stale = 1'b0;
 wire [23:0] cint = r_pos[35:12];
 wire        cstart = (tick == 11'd32);
 
+// The channel's volumes, registered so that C_MIX's multiply and add don't
+// share a clock with the channel select. pc last changed at least two clocks
+// before C_MIX, so these are always the current channel's.
+reg  [7:0] r_vol_l = 8'd0, r_vol_r = 8'd0;
+always @(posedge clk) begin
+	r_vol_l <= pcm_vol_l[pc];
+	r_vol_r <= pcm_vol_r[pc];
+end
+
 // CPU register write strobes
 wire w_pcm = reg_we && reg_addr[5:4] == 2'b01;
 
@@ -319,8 +328,8 @@ always @(posedge clk) begin
 		end
 
 		C_MIX: begin
-			pcm_sum_l <= pcm_sum_l + smp * $signed({1'b0, pcm_vol_l[pc]});
-			pcm_sum_r <= pcm_sum_r + smp * $signed({1'b0, pcm_vol_r[pc]});
+			pcm_sum_l <= pcm_sum_l + smp * $signed({1'b0, r_vol_l});
+			pcm_sum_r <= pcm_sum_r + smp * $signed({1'b0, r_vol_r});
 			pc <= pc + 3'd1;
 			cs <= (pc == 3'd7) ? C_DONE : C_LOAD;
 		end
