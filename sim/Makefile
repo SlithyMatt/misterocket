@@ -45,11 +45,14 @@ core: build/tb_core.vvp test_prog.mem
 hello: build/tb_hello.vvp build/hello.R88
 	vvp -n build/tb_hello.vvp
 
-demo: build/hello.R88 build/video.R88 build/audio.R88 build/system.R88 build/stream.R88 build/picture.R88
-	cp build/hello.R88 build/video.R88 build/audio.R88 build/system.R88 build/stream.R88 build/picture.R88 ../demo/
+demo: build/hello.R88 build/video.R88 build/audio.R88 build/system.R88 build/stream.R88 build/picture.R88 build/hires.R88
+	cp build/hello.R88 build/video.R88 build/audio.R88 build/system.R88 build/stream.R88 build/picture.R88 build/hires.R88 ../demo/
 
 build/picture.R88: ../demo/picture.asm ../demo/picture.pal ../demo/picture.pix $(SDK) $(R88ASM)
 	$(R88ASM) -I ../sdk -o $@ ../demo/picture.asm
+
+build/hires.R88: ../demo/hires.asm ../demo/hires.pal ../demo/hires.pix $(SDK) $(R88ASM)
+	$(R88ASM) -I ../sdk -o $@ ../demo/hires.asm
 
 $(R88ASM): $(R88)/tools/r88asm/r88asm.c
 	mkdir -p build

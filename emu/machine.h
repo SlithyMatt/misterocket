@@ -18,7 +18,7 @@
 
 #define MR_CLOCK        100000000
 #define SDRAM_SIZE      (32 * 1024 * 1024)
-#define VRAM_SIZE       (128 * 1024)
+#define VRAM_SIZE       (256 * 1024)
 #define SAVE_SIZE       (32 * 1024)
 #define DISK_BUF_SIZE   (16 * 1024)
 

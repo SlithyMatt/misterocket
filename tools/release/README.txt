@@ -24,6 +24,8 @@ demos/klondike.R88              Klondike solitaire, built
 demos/klondike/                 Klondike's source
 demos/picture.R88               A full-screen picture in 256 colors, built
 demos/picture/                  The picture demo's source and data
+demos/hires.R88                 A 640x480 picture in 16 colors, built
+demos/hires/                    The 640x480 picture demo's source and data
 demos/starfall/                 Starfall C example and benchmark header
 docs/                           The READMEs and docs of MiSTeRocket and jt51, as PDFs. Start with docs/README.pdf
 docs/ROCKET88_Datasheet.pdf     The ROCKET88 CPU's datasheet: all of its docs (instruction set, assembler) in one PDF
@@ -65,6 +67,7 @@ From the bundle folder:
 
    sdk/r88asm/bin-macos/r88asm -I sdk -o demos/klondike.R88 demos/klondike/klondike.asm
    sdk/r88asm/bin-macos/r88asm -I sdk -o demos/picture.R88 demos/picture/picture.asm
+   sdk/r88asm/bin-macos/r88asm -I sdk -o demos/hires.R88 demos/hires/hires.asm
 
 On Windows, use sdk\r88asm\bin-windows\r88asm.exe the same way:
 
@@ -88,4 +91,6 @@ copy explicitly, from the bundle folder:
 See docs/sdk/C_API.pdf for C usage.
 
 demos/picture/make_picture.py makes the picture's palette and pixels
-(picture.pal, picture.pix) from any image. It needs Python 3 and Pillow.
+(picture.pal, picture.pix) from any image, and with --hires, the 640x480
+demo's (hires.pal, hires.pix): give it the image and the output's name, such
+as demos/hires/hires. It needs Python 3 and Pillow.

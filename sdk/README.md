@@ -146,8 +146,8 @@ All unsigned.
 |---|---|---|
 | `mem_copy` | BC = destination, DD = source, EE = length | Copies between CPU addresses; overlapping blocks are fine |
 | `mem_fill` | BC = destination, A = value, DD = length | |
-| `vram_write` | A = VRAM address bit 16, BC = bits 15-0, DD = source, EE = length | Copies into VRAM |
-| `vram_fill` | A = VRAM address bit 16, BC = bits 15-0, DD = length, EE = value | |
+| `vram_write` | A = VRAM address bits 17-16, BC = bits 15-0, DD = source, EE = length | Copies into VRAM |
+| `vram_fill` | A = VRAM address bits 17-16, BC = bits 15-0, DD = length, EE = value | |
 | `phys_copy` | BC = destination page, DD = destination offset, EE = source page, R0 = source offset, R1 = length | Copies between any pages (see the page table in docs/IO.md) |
 | `phys_fill` | BC = destination page, DD = destination offset, A = value, EE = length | |
 | `dma_wait` | | Waits for DMA channel 0 |

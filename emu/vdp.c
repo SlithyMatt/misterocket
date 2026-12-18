@@ -76,27 +76,27 @@ uint8_t mr_vdp_reg_read(mr_machine *m, int r)
 		case 0x1: return v->l_opt[l];
 		case 0x2: return (uint8_t)v->l_map[l];
 		case 0x3: return (uint8_t)(v->l_map[l] >> 8);
-		case 0x4: return (uint8_t)((v->l_map[l] >> 16) & 1);
+		case 0x4: return (uint8_t)((v->l_map[l] >> 16) & 3);
 		case 0x5: return (uint8_t)v->l_tiles[l];
 		case 0x6: return (uint8_t)(v->l_tiles[l] >> 8);
-		case 0x7: return (uint8_t)((v->l_tiles[l] >> 16) & 1);
+		case 0x7: return (uint8_t)((v->l_tiles[l] >> 16) & 3);
 		case 0x8: return (uint8_t)v->l_hs[l];
 		case 0x9: return (uint8_t)((v->l_hs[l] >> 8) & 15);
 		case 0xA: return (uint8_t)v->l_vs[l];
 		case 0xB: return (uint8_t)((v->l_vs[l] >> 8) & 15);
 		case 0xC: return (uint8_t)v->l_ls[l];
 		case 0xD: return (uint8_t)(v->l_ls[l] >> 8);
-		case 0xE: return (uint8_t)((v->l_ls[l] >> 16) & 1);
+		case 0xE: return (uint8_t)((v->l_ls[l] >> 16) & 3);
 		default: return 0;
 		}
 	}
 }
 
-static void set17(uint32_t *r, int byte, uint8_t d)
+static void set18(uint32_t *r, int byte, uint8_t d)
 {
-	if (byte == 0) *r = (*r & 0x1FF00) | d;
-	else if (byte == 1) *r = (*r & 0x100FF) | ((uint32_t)d << 8);
-	else *r = (*r & 0x0FFFF) | ((uint32_t)(d & 1) << 16);
+	if (byte == 0) *r = (*r & 0x3FF00) | d;
+	else if (byte == 1) *r = (*r & 0x300FF) | ((uint32_t)d << 8);
+	else *r = (*r & 0x0FFFF) | ((uint32_t)(d & 3) << 16);
 }
 
 void mr_vdp_reg_write(mr_machine *m, int r, uint8_t d)
@@ -120,13 +120,13 @@ void mr_vdp_reg_write(mr_machine *m, int r, uint8_t d)
 		switch (r & 15) {
 		case 0x0: v->l_ctrl[l] = d; break;
 		case 0x1: v->l_opt[l] = d; break;
-		case 0x2: case 0x3: case 0x4: set17(&v->l_map[l], (r & 15) - 2, d); break;
-		case 0x5: case 0x6: case 0x7: set17(&v->l_tiles[l], (r & 15) - 5, d); break;
+		case 0x2: case 0x3: case 0x4: set18(&v->l_map[l], (r & 15) - 2, d); break;
+		case 0x5: case 0x6: case 0x7: set18(&v->l_tiles[l], (r & 15) - 5, d); break;
 		case 0x8: v->l_hs[l] = (uint16_t)((v->l_hs[l] & 0xF00) | d); break;
 		case 0x9: v->l_hs[l] = (uint16_t)((v->l_hs[l] & 0xFF) | ((d & 15) << 8)); break;
 		case 0xA: v->l_vs[l] = (uint16_t)((v->l_vs[l] & 0xF00) | d); break;
 		case 0xB: v->l_vs[l] = (uint16_t)((v->l_vs[l] & 0xFF) | ((d & 15) << 8)); break;
-		case 0xC: case 0xD: case 0xE: set17(&v->l_ls[l], (r & 15) - 0xC, d); break;
+		case 0xC: case 0xD: case 0xE: set18(&v->l_ls[l], (r & 15) - 0xC, d); break;
 		default: break;
 		}
 	}
@@ -294,7 +294,7 @@ static void render_line(mr_machine *m, int line)
 		for (j = 0; j < nl; j++) {
 			const uint8_t *s = &v->sat[list[j] * 8];
 			int sx = s[0] | ((s[1] & 3) << 8);
-			uint32_t gfx = (uint32_t)(s[4] | ((s[5] & 15) << 8)) << 5;
+			uint32_t gfx = (uint32_t)(s[4] | ((s[5] & 31) << 8)) << 5;
 			int ws = s[6] & 3, hs = (s[6] >> 2) & 3;
 			int b8 = (s[6] >> 4) & 1, hf = (s[6] >> 5) & 1, vf = (s[6] >> 6) & 1;
 			int spal = s[7] & 15, pri = (s[7] >> 4) & 3;

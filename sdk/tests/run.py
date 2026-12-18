@@ -125,6 +125,8 @@ def main():
     expect(0x40, b"0101234589", "mem_copy, overlapping, destination after the source")
     expect(0x50, b"2345676789", "mem_copy, overlapping, destination before the source")
     expect(0x60, b"ABCDqqqHIJ", "vram_write, vram_fill and phys_copy at VRAM $10000")
+    expect(0x180, b"0123www789", "vram_write and vram_fill at VRAM $30000")
+    expect(0x190, b"ABCDqqqHIJ", "VRAM $10000 is separate from $30000")
     # video
     expect(0x70, [1, 2, 3, 0], "pal_set")
     expect(0x78, [0x23, 0x01, 0x45, 0x00, 0xBC, 0x0A, 0x15, 0x8A], "spr_set")

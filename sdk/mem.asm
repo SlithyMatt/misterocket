@@ -3,9 +3,9 @@
 ;   mem_copy    BC = destination, DD = source, EE = length: copy bytes between
 ;               CPU addresses. Overlapping blocks are copied correctly.
 ;   mem_fill    BC = destination, A = value, DD = length
-;   vram_write  A = VRAM address bit 16, BC = VRAM address bits 15-0,
+;   vram_write  A = VRAM address bits 17-16, BC = VRAM address bits 15-0,
 ;               DD = source (CPU address), EE = length
-;   vram_fill   A = VRAM address bit 16, BC = VRAM address bits 15-0,
+;   vram_fill   A = VRAM address bits 17-16, BC = VRAM address bits 15-0,
 ;               DD = length, EE = value (low byte)
 ;   phys_copy   BC = destination page, DD = destination offset,
 ;               EE = source page, R0 = source offset, R1 = length
@@ -105,7 +105,7 @@ _dma_dst_bc:
 	rts
 .endif
 
-; _dma_dst_vram: A = VRAM address bit 16, BC = bits 15-0 -> the destination
+; _dma_dst_vram: A = VRAM address bits 17-16, BC = bits 15-0 -> the destination
 .ifused _dma_dst_vram
 _dma_dst_vram:
 	stc DMA_DST
@@ -113,7 +113,7 @@ _dma_dst_vram:
 	asl a
 	asl a
 	asl a
-	and #$08
+	and #$18
 	stc R6
 	ldc a
 	lda b
@@ -122,7 +122,7 @@ _dma_dst_vram:
 	lsr a
 	lsr a
 	lsr a
-	ora c                       ; page $8000 + address bits 16-13
+	ora c                       ; page $8000 + address bits 17-13
 	sta DMA_DST_PAGE
 	lda #$80
 	sta DMA_DST_PAGE+1

@@ -65,7 +65,7 @@ ROCKET88 runs one microcode step per clock, and a typical instruction takes 2 cy
 | Region | Size | Technology | Notes |
 |--------|------|-----------|-------|
 | Main RAM | 32 MB | SDRAM | The program image is loaded at physical address 0. Everything after it is free RAM. 32 MB is the standard MiSTer module and also the cap: larger modules work, but only their first 32 MB is used. |
-| VRAM | 128 KB | BRAM | Tiles, maps, bitmaps and sprite graphics. It is dual-ported, so the VDP never waits. |
+| VRAM | 256 KB | BRAM | Tiles, maps, bitmaps and sprite graphics. It is dual-ported, so the VDP never waits. |
 | Sprite attribute table | 4 KB | BRAM | 512 sprites × 8 bytes |
 | Palette | 1 KB | BRAM | 256 colors × RGB888, at a 4-byte stride |
 | Save RAM | 32 KB | BRAM | Backed by a `.sav` file on the SD card through the MiSTer save mechanism |
@@ -95,7 +95,7 @@ Page number encoding:
 | Page | Selects |
 |------|---------|
 | $0000-$0FFF | SDRAM, 8 KB pages (32 MB) |
-| $8000-$800F | VRAM (16 × 8 KB) |
+| $8000-$801F | VRAM (32 × 8 KB) |
 | $8100-$8103 | Save RAM (4 × 8 KB) |
 | $8200 | Sprites 0-127 (1 KB) + palette (1 KB), mirrored to fill the 8 KB |
 | $8201 | The whole sprite attribute table (4 KB), mirrored to fill the 8 KB |
@@ -143,7 +143,7 @@ Layers are drawn back to front: **backdrop color → Layer 0 → Layer 1 → Lay
   - Bitmap mode: as wide as the screen (320 or 640 pixels), 1/2/4/8 bpp, at any VRAM address that is a multiple of 4.
   - Independent X/Y scroll for each tile layer.
 - **Per-line effects:** an optional line-scroll table in VRAM gives each layer an X scroll for every scanline (parallax, wobble). A raster IRQ at any line handles everything else.
-- **Budget check:** a 320×240 8 bpp bitmap is 75 KB, which fits in 128 KB VRAM with room for tiles. A full 640×480 bitmap does not fit at 8 bpp, so high-res is meant mainly for tile layers or a 2 bpp bitmap.
+- **Budget check:** a 320×240 8 bpp bitmap is 75 KB, so 256 KB of VRAM holds three of them, or two (for double buffering) with room for tiles. A 640×480 bitmap takes 150 KB at 4 bpp (16 colors). At 8 bpp it would take 300 KB, which does not fit.
 
 ### 5.3 Sprites
 
@@ -259,7 +259,7 @@ misterocket/
 ├── sdk/                    The SDK: definitions (misterocket.inc), startup, the library, the 8x8 font
 ├── emu/                    mremu, an emulator of the whole core (C and SDL2)
 ├── demo/                   Demos and the bring-up test (sources; the .R88 files are in each release)
-├── tools/                  Generators (the font, the demo picture, the PDF docs) and the release packaging
+├── tools/                  Generators (the font, the demo pictures, the PDF docs) and the release packaging
 ├── docs/                   This document and IO.md
 └── output_files/           Quartus output: the .rbf files (not kept in git)
 ```
@@ -293,6 +293,7 @@ The core was built in phases, and all of it runs on hardware:
 | SDRAM | 32 MB, the standard module, and capped there: larger modules work, but only their first 32 MB is used |
 | NMI | Driven only by an optional programmable interval timer, which is stopped after reset |
 | Saving | A `.sav` per program, loaded with it, and written back automatically half a second after each burst of writes to Save RAM; no OSD options |
+| VRAM | 256 KB. 512 KB would need more block RAM than the FPGA has. |
 | Save RAM | 32 KB, to leave block RAM for other uses |
 | Bulk data | Streamed from a data file on the SD card (the data disk), not kept in DDR3 |
 | Data disk | One file per session, chosen in the OSD and remembered by MiSTer; block access only, since MiSTer gives cores no file names or folders |

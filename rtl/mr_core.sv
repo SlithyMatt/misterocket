@@ -537,7 +537,7 @@ end
 //                     new period)
 //   $FE1B-$FE1D       NMI_PERIOD, in microseconds (24 bits; 0 acts as 1)
 localparam [7:0] SYS_ID  = 8'h52;
-localparam [7:0] SYS_VER = 8'h02;	// 2: two DMA channels, 512 sprites, the data disk
+localparam [7:0] SYS_VER = 8'h03;	// 3: 256 KB of VRAM; 2: two DMA channels, 512 sprites, the data disk
 
 reg        nmi_run = 1'b0;
 reg [23:0] nmi_period = 24'd0, nmi_cnt = 24'd0;

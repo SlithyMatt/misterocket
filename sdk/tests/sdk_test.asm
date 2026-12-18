@@ -172,6 +172,29 @@ rb_next:
 	LDDD (RES + $60) & $1FFF
 	LDEE PAGE_VRAM + 8
 	jsr phys_copy
+	; VRAM $30000: the same, and VRAM $10000 unchanged by it
+	lda #3
+	LDBC 0
+	LDDD digits
+	LDEE 10
+	jsr vram_write
+	lda #3
+	LDBC 4
+	LDDD 3
+	LDEE 'w'
+	jsr vram_fill
+	SET16 R0, 0
+	SET16 R1, 10
+	LDBC 7
+	LDDD (RES + $180) & $1FFF
+	LDEE PAGE_VRAM + 24
+	jsr phys_copy
+	SET16 R0, 0
+	SET16 R1, 10
+	LDBC 7
+	LDDD (RES + $190) & $1FFF
+	LDEE PAGE_VRAM + 8
+	jsr phys_copy
 
 	; ----- video -----
 	lda #5

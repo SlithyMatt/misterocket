@@ -8,7 +8,7 @@
 #include "gdbstub.h"
 
 #define SYS_ID  0x52
-#define SYS_VER 0x02
+#define SYS_VER 0x03
 
 /* Save RAM is written back after half a second with no writes */
 #define SAVE_QUIET ((uint64_t)MR_CLOCK / 2)
@@ -27,7 +27,7 @@ enum { R_SDRAM, R_VRAM, R_TABLES, R_SAVE, R_DISK, R_OPEN };
 static int region(uint16_t page)
 {
 	if ((page >> 12) == 0) return R_SDRAM;
-	if ((page >> 4) == 0x800) return R_VRAM;
+	if ((page >> 5) == 0x400) return R_VRAM;
 	if ((page >> 1) == 0x4100) return R_TABLES;
 	if ((page >> 2) == 0x2040) return R_SAVE;
 	if ((page >> 1) == 0x4180) return R_DISK;
@@ -45,7 +45,7 @@ static uint8_t phys_read(mr_machine *m, uint16_t page, uint16_t off)
 {
 	switch (region(page)) {
 	case R_SDRAM:  return m->sdram[((uint32_t)(page & 0xFFF) << 13) | off];
-	case R_VRAM:   return mr_vdp_read_mem(m, 0, ((uint32_t)(page & 15) << 13) | off);
+	case R_VRAM:   return mr_vdp_read_mem(m, 0, ((uint32_t)(page & 31) << 13) | off);
 	case R_TABLES: return mr_vdp_read_mem(m, 1, ((uint32_t)(page & 1) << 13) | off);
 	case R_SAVE:   return m->save[((page & 3) << 13) | off];
 	case R_DISK:   return m->disk.buf[((page & 1) << 13) | off];
@@ -57,7 +57,7 @@ static void phys_write(mr_machine *m, uint16_t page, uint16_t off, uint8_t v)
 {
 	switch (region(page)) {
 	case R_SDRAM:  m->sdram[((uint32_t)(page & 0xFFF) << 13) | off] = v; break;
-	case R_VRAM:   mr_vdp_write_mem(m, 0, ((uint32_t)(page & 15) << 13) | off, v); break;
+	case R_VRAM:   mr_vdp_write_mem(m, 0, ((uint32_t)(page & 31) << 13) | off, v); break;
 	case R_TABLES: mr_vdp_write_mem(m, 1, ((uint32_t)(page & 1) << 13) | off, v); break;
 	case R_SAVE:
 		m->save[((page & 3) << 13) | off] = v;

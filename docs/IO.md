@@ -7,7 +7,7 @@ A program is a raw binary with the extension `.R88`, loaded from the OSD with **
 
 When the download finishes, the core:
 1. sets every register below to its reset value;
-2. clears VRAM and all 512 sprite table entries to $00 and loads the default palette (about 0.3 ms);
+2. clears VRAM and all 512 sprite table entries to $00 and loads the default palette (about 0.7 ms);
 3. loads Save RAM from the program's save file, or clears it if there is none (see [Save RAM](#save-ram));
 4. starts the CPU at **$0000**, the first byte of the file.
 
@@ -37,7 +37,7 @@ At reset, the first 64 KB of SDRAM (and of the file) therefore appears flat.
 | Page | Contents |
 |------|----------|
 | $0000-$0FFF | SDRAM: page *n* is SDRAM bytes *n* × $2000 to *n* × $2000 + $1FFF |
-| $8000-$800F | VRAM: page $8000 + *n* is VRAM bytes *n* × $2000 to *n* × $2000 + $1FFF |
+| $8000-$801F | VRAM (256 KB): page $8000 + *n* is VRAM bytes *n* × $2000 to *n* × $2000 + $1FFF |
 | $8100-$8103 | Save RAM: page $8100 + *n* is Save RAM bytes *n* × $2000 to *n* × $2000 + $1FFF (32 KB) |
 | $8200 | VDP tables: $000-$3FF sprites 0-127, $400-$7FF palette. Mirrored every 2 KB across the slot. |
 | $8201 | The whole sprite table: sprite *n* at offset 8 × *n* ($000-$FFF), mirrored at $1000 |
@@ -99,7 +99,7 @@ The sprite table is 512 entries of 8 bytes, at offset $000-$FFF of page $8201. S
 |--------|----------|
 | +0, +1 | X position, 10 bits (low byte first). Positions wrap at 1024, so X = 1020 puts a sprite 4 pixels past the left edge. |
 | +2, +3 | Y position, 10 bits, wrapping the same way |
-| +4, +5 | VRAM address of the graphics ÷ 32, 12 bits |
+| +4, +5 | VRAM address of the graphics ÷ 32, 13 bits |
 | +6 | Bits 1-0 width and 3-2 height: 0 = 8, 1 = 16, 2 = 32, 3 = 64 pixels. Bit 4: 8 bpp (else 4 bpp). Bit 5: horizontal flip. Bit 6: vertical flip. |
 | +7 | Bits 3-0: palette offset (4 bpp). Bits 5-4: priority, 0 = behind layer 0, 1 = between layers 0 and 1, 2 = between layers 1 and 2, 3 = in front. Bit 7: on. |
 
@@ -195,7 +195,7 @@ A page change takes effect on the next access. Code running in a slot can remap 
 | Address | Name | R/W | Contents |
 |---------|------|-----|----------|
 | $FE10 | SYS_ID | R | $52 ('R') |
-| $FE11 | SYS_VER | R | Core version: $02 (two DMA channels, 512 sprites, the data disk; $01 before) |
+| $FE11 | SYS_VER | R | Core version: $03 (256 KB of VRAM), $02 (two DMA channels, 512 sprites, the data disk; 128 KB of VRAM, in pages $8000-$800F, with VRAM addresses one bit shorter), $01 before |
 | $FE12 | FRAME_L | R | Frame counter, low byte. Reading it latches the high byte into FRAME_H. |
 | $FE13 | FRAME_H | R | Frame counter, high byte, as latched by the last FRAME_L read |
 | $FE14 | RANDOM | R | Pseudo-random byte from a free-running 16-bit LFSR |

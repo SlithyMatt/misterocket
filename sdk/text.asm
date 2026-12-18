@@ -195,7 +195,7 @@ _tp_shift:
 	lda b
 	adcz
 	ldb a
-	; + TEXT_MAP: A = address bit 16, BC = bits 15-0
+	; + TEXT_MAP: A = address bits 17-16, BC = bits 15-0
 	lda c
 	add #TEXT_MAP & $FF
 	ldc a

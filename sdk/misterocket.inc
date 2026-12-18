@@ -15,7 +15,7 @@ MMU_SLOT7       = $FE0E         ; $E000-$FFFF (I/O page $FE00-$FEFF always on to
 
 ; Page numbers
 PAGE_SDRAM      = $0000         ; + n: SDRAM bytes n*$2000 to n*$2000+$1FFF ($0000-$0FFF)
-PAGE_VRAM       = $8000         ; + n: VRAM bytes n*$2000 to n*$2000+$1FFF (n = 0-15)
+PAGE_VRAM       = $8000         ; + n: VRAM bytes n*$2000 to n*$2000+$1FFF (n = 0-31)
 PAGE_SAVE       = $8100         ; + n: Save RAM bytes n*$2000 to n*$2000+$1FFF (n = 0-3)
 PAGE_VDP_TABLES = $8200         ; sprites 0-127 at offset $000, palette at $400 (4 bytes per entry: R, G, B, -)
 PAGE_SPRITES    = $8201         ; all 512 sprites, at offset 8 * n
@@ -124,7 +124,7 @@ LAYER_LSCROLL   = %00010000     ; Ln_OPT
 ; 0-127 also at page PAGE_VDP_TABLES, offset 8 * n
 SPR_X           = 0             ; 2 bytes, 10 bits
 SPR_Y           = 2             ; 2 bytes, 10 bits
-SPR_GFX         = 4             ; 2 bytes, VRAM address / 32 (12 bits)
+SPR_GFX         = 4             ; 2 bytes, VRAM address / 32 (13 bits)
 SPR_ATTR        = 6             ; bits 1-0 width, 3-2 height, 4 8 bpp, 5 H flip, 6 V flip
 SPR_PAL         = 7             ; bits 3-0 palette offset, 5-4 priority, 7 on
 

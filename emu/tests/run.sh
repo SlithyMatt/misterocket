@@ -10,7 +10,7 @@ EMU=./mremu
 mkdir -p $OUT
 
 [ -x $ASM ] || make -C $ROOT/rtl/rocket88/tools/r88asm >/dev/null
-for d in hello video audio system stream picture; do
+for d in hello video audio system stream picture hires; do
 	$ASM -I $ROOT/sdk -o $OUT/$d.R88 $ROOT/demo/$d.asm >/dev/null
 done
 $ASM -o $OUT/bringup.R88 $ROOT/sdk/misterocket.inc $ROOT/demo/bringup.asm >/dev/null
@@ -96,6 +96,29 @@ pal = open(sys.argv[2], 'rb').read()
 want = b''.join(pal[3 * i:3 * i + 3] for i in open(sys.argv[3], 'rb').read())
 bad = sum(1 for i in range(0, len(want), 3) if got[i:i + 3] != want[i:i + 3])
 print('ok' if len(got) == len(want) and bad == 0 else '%d of %d pixels differ' % (bad, len(want) // 3))
+PYEOF
+
+# High-res picture: every pixel is the PNG's data, two pixels in each byte
+$EMU --headless --no-save --frames 30 --screenshot $OUT/hires.ppm $OUT/hires.R88
+check "the 640x480 picture demo shows the picture exactly" python3 - $OUT/hires.ppm $ROOT/demo/hires.pal $ROOT/demo/hires.pix <<'PYEOF'
+import sys
+p = open(sys.argv[1], 'rb').read().split(b'\n', 3)
+pal = open(sys.argv[2], 'rb').read()
+c = [pal[3 * i:3 * i + 3] for i in range(16)]
+want = b''.join(c[b >> 4] + c[b & 15] for b in open(sys.argv[3], 'rb').read())
+bad = sum(1 for i in range(0, len(want), 3) if p[3][i:i + 3] != want[i:i + 3])
+print('ok' if p[1] == b'640 480' and len(p[3]) == len(want) and bad == 0 else '%s, %d of %d pixels differ' % (p[1], bad, len(want) // 3))
+PYEOF
+
+# VRAM above 128 KB, through the layers' and sprites' addresses
+$ASM -I $ROOT/sdk -o $OUT/vram.R88 tests/vram.asm >/dev/null
+$EMU --headless --no-save --frames 30 --screenshot $OUT/vram.ppm $OUT/vram.R88
+check "layers and sprites use VRAM above 128 KB" python3 - $OUT/vram.ppm <<'PYEOF'
+import sys, collections
+px = open(sys.argv[1], 'rb').read().split(b'\n', 3)[3]
+c = collections.Counter(px[i:i+3] for i in range(0, len(px), 3))
+want = {b'\x00\xff\x00': 320 * 240 - 64 - 256, b'\xff\xff\xff': 64, b'\xff\x00\x00': 256}
+print('ok' if c == want else 'colors %s' % c.most_common(5))
 PYEOF
 
 # Sound: the demo's tune plays, and the audio is the right rate and length

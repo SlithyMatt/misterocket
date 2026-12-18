@@ -20,7 +20,7 @@ B=$WORK/MiSTeRocket-$NAME
 RBF=$(cd "$IN/core" && ls MiSTeRocket_*.rbf)
 
 cd "$ROOT"
-mkdir -p "$B/core" "$B/licenses" "$B/emulator" "$B/sdk/r88asm" "$B/demos/klondike" "$B/demos/picture" "$B/docs"
+mkdir -p "$B/core" "$B/licenses" "$B/emulator" "$B/sdk/r88asm" "$B/demos/klondike" "$B/demos/picture" "$B/demos/hires" "$B/docs"
 cp "$IN/core/$RBF" "$B/core/"
 
 for os in linux macos windows; do
@@ -43,11 +43,13 @@ mv "$WORK/misterocket-sdk-c-1.0-beta.3" "$B/sdk/c"
 # the demos, with their source, built
 git ls-files examples/klondike | while read -r f; do cp "$f" "$B/demos/klondike/"; done
 cp demo/picture.asm demo/picture.pal demo/picture.pix demo/picture.png tools/make_picture.py "$B/demos/picture/"
+cp demo/hires.asm demo/hires.pal demo/hires.pix demo/hires.png "$B/demos/hires/"
 mkdir -p "$B/demos/starfall"
 cp "$IN/c-sdk/starfall.c" "$IN/c-sdk/benchmark.h" "$B/demos/starfall/"
 ASM=$B/sdk/r88asm/bin-linux/r88asm
 "$ASM" -I sdk -o "$B/demos/klondike.R88" "$B/demos/klondike/klondike.asm"
 "$ASM" -I sdk -o "$B/demos/picture.R88" "$B/demos/picture/picture.asm"
+"$ASM" -I sdk -o "$B/demos/hires.R88" "$B/demos/hires/hires.asm"
 
 cp -R "$IN/docs/." "$B/docs/"
 cp docs/ROCKET88_Datasheet.pdf "$B/docs/"

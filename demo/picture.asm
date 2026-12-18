@@ -3,7 +3,7 @@
 ; Shows demo/picture.png at 320x240 in 8 bpp, with a palette of 256 colors
 ; chosen from the 16.7 million the palette can hold. That is the most color
 ; the VDP can put on the screen: a 640x480 bitmap at 8 bpp would be 300 KB,
-; and VRAM is 128 KB (640x480 bitmaps fit at 1 or 2 bpp).
+; and VRAM is 256 KB (see hires.asm for 640x480 at 4 bpp).
 ;
 ; The picture is 75 KB, more than the CPU's 64 KB, so it is assembled at
 ; $10000, past the program: the core loads each byte of a file at the SDRAM
