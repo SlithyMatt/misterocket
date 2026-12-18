@@ -129,7 +129,7 @@ vdp: build/tb_vdp.vvp
 
 build/tb_vdp.vvp: tb_vdp.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv
 	mkdir -p build
-	iverilog -g2012 -s tb_vdp -o $@ tb_vdp.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv
+	iverilog -g2012 -DSIMULATION -s tb_vdp -o $@ tb_vdp.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv
 
 build/tb_top.vvp: tb_top.sv pll_sim.v top_stubs.sv sdram_model.sv ../MiSTeRocket.sv $(RTL) $(CPU)
 	mkdir -p build

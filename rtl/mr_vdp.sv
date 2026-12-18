@@ -275,8 +275,10 @@ wire [7:0] def_b = {4{init_idx[1:0]}};
 
 // ---------------------------------------------------------------------------
 // VRAM: four byte lanes; port A for the CPU (and init), port B for the renderer
-// A write must return its new data on port A, as in mr_tdpram: if it returns
-// the old data, Quartus builds a second copy of the whole RAM for port B.
+// For synthesis, each lane is an explicit true dual-port altsyncram: from the
+// behavioral code, Quartus builds a second copy of the whole RAM for port B,
+// or runs out of memory making port A from registers. Simulation uses the
+// behavioral code, which acts the same.
 // ---------------------------------------------------------------------------
 wire        cpu_vram = mem_req && !mem_pal && !init_busy;
 wire [15:0] va_addr  = init_busy ? init_cnt : mem_addr[17:2];
@@ -288,9 +290,10 @@ wire [31:0] vb_q;						// its data, two clocks after vb_addr is set
 genvar gi;
 generate
 	for (gi = 0; gi < 4; gi = gi + 1) begin : vram_lane
+		wire      we = init_busy || (cpu_vram && mem_we && (mem_addr[1:0] == gi));
+`ifdef SIMULATION
 		reg [7:0] ram [0:65535];
 		reg [7:0] qa = 8'd0, qb = 8'd0;
-		wire      we = init_busy || (cpu_vram && mem_we && (mem_addr[1:0] == gi));
 		always @(posedge clk) begin
 			if (we) begin
 				ram[va_addr] <= va_wdata;
@@ -299,6 +302,36 @@ generate
 			else qa <= ram[va_addr];
 		end
 		always @(posedge clk) qb <= ram[vb_addr];
+`else
+		wire [7:0] qa, qb;
+		altsyncram #(
+			.intended_device_family("Cyclone V"),
+			.lpm_type("altsyncram"),
+			.operation_mode("BIDIR_DUAL_PORT"),
+			.ram_block_type("M10K"),
+			.width_a(8), .widthad_a(16), .numwords_a(65536), .width_byteena_a(1),
+			.width_b(8), .widthad_b(16), .numwords_b(65536), .width_byteena_b(1),
+			.address_reg_b("CLOCK0"),
+			.indata_reg_b("CLOCK0"),
+			.wrcontrol_wraddress_reg_b("CLOCK0"),
+			.outdata_reg_a("UNREGISTERED"),
+			.outdata_reg_b("UNREGISTERED"),
+			.read_during_write_mode_port_a("NEW_DATA_NO_NBE_READ"),
+			.read_during_write_mode_port_b("NEW_DATA_NO_NBE_READ"),
+			.read_during_write_mode_mixed_ports("OLD_DATA"),
+			.power_up_uninitialized("FALSE")
+		) ram (
+			.clock0(clk), .clock1(1'b1),
+			.clocken0(1'b1), .clocken1(1'b1), .clocken2(1'b1), .clocken3(1'b1),
+			.aclr0(1'b0), .aclr1(1'b0),
+			.addressstall_a(1'b0), .addressstall_b(1'b0),
+			.byteena_a(1'b1), .byteena_b(1'b1),
+			.rden_a(1'b1), .rden_b(1'b1),
+			.address_a(va_addr), .data_a(va_wdata), .wren_a(we), .q_a(qa),
+			.address_b(vb_addr), .data_b(8'd0), .wren_b(1'b0), .q_b(qb),
+			.eccstatus()
+		);
+`endif
 		assign va_q[gi] = qa;
 		assign vb_q[8*gi +: 8] = qb;
 	end
