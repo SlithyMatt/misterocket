@@ -13,7 +13,8 @@ HDR = machine.h gdbstub.h cpu.h nuked-opm/opm.h
 
 # The GDB stub's sockets; kept out of SDL_LIBS, which builds set on the
 # command line (a command-line value would drop an append here)
-ifeq ($(OS),Windows_NT)
+# (found with uname: MSYS2 shells don't always pass on $(OS))
+ifneq (,$(filter MINGW% MSYS% CYGWIN%,$(shell uname -s)))
 SYS_LIBS := -lws2_32
 endif
 
