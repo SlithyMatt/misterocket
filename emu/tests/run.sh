@@ -7,6 +7,7 @@ ROOT=..
 OUT=tests/out
 ASM=$ROOT/rtl/rocket88/tools/r88asm/r88asm
 EMU=./mremu
+case $(uname -s) in MINGW*|MSYS*) SYS_LIBS=-lws2_32 ;; esac	# the GDB stub's sockets
 mkdir -p $OUT
 
 [ -x $ASM ] || make -C $ROOT/rtl/rocket88/tools/r88asm >/dev/null
@@ -46,7 +47,7 @@ check "GDB remote stepping and breakpoints" python3 tests/gdbstub.py $EMU $OUT/h
 # Loading or resetting: no NMI from the program before (as sim/tb_reload.sv)
 $ASM -o $OUT/reload_a.R88 $ROOT/sdk/misterocket.inc $ROOT/sim/reload_a.asm >/dev/null
 $ASM -o $OUT/reload_b.R88 $ROOT/sdk/misterocket.inc $ROOT/sim/reload_b.asm >/dev/null
-${CC:-gcc} -std=c99 -O2 -o $OUT/reload_test tests/reload_test.c machine.c gdbstub.c cpu.c vdp.c apu.c opm.o
+${CC:-gcc} -std=c99 -O2 -o $OUT/reload_test tests/reload_test.c machine.c gdbstub.c cpu.c vdp.c apu.c opm.o $SYS_LIBS
 reload() {
 	$OUT/reload_test $OUT/reload_a.R88 $OUT/reload_b.R88 >$OUT/reload.txt && echo ok || grep FAIL $OUT/reload.txt
 }
