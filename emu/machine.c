@@ -653,7 +653,7 @@ int mr_write_call_profile(mr_machine *m, const char *path)
 		errno = ENOMEM;
 		return -1;
 	}
-	f = fopen(path, "w");
+	f = fopen(path, "wb");
 	if (!f) return -1;
 	if (fprintf(f, "# physical-address call-count\n") < 0) goto fail;
 	for (i = 0; i < m->call_profile_capacity; i++) {

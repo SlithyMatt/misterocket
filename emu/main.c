@@ -3,6 +3,10 @@
  * mremu [options] program.R88
  */
 #include <stdio.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <SDL.h>
@@ -350,6 +354,11 @@ static char *default_save(const char *prog)
 
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+	/* Programs see and write bytes: no CR/LF translation on stdin or stdout */
+	_setmode(_fileno(stdin), _O_BINARY);
+	_setmode(_fileno(stdout), _O_BINARY);
+#endif
 	const char *prog = NULL, *disk = NULL, *save = NULL, *shot = NULL, *wavpath = NULL;
 	const char *profile = NULL;
 	int gdb_port = 0;
