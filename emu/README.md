@@ -35,7 +35,7 @@ The program loads at SDRAM address 0 and starts at $0000, as it does after **Loa
 | `-k`, `--kbjoy` | The keyboard is always player 1's controller (see below). |
 | `--keyboard` | The keyboard is always the keyboard. |
 | `-f`, `--fullscreen` | Start full screen. |
-| `--scale N` | Window size as a multiple of 640×480 (default 1.5). The window can also be resized. |
+| `--scale N` | Window size as a multiple of 640×480 (default 2, or 1.5 if that does not fit the screen). The window can also be resized. |
 | `--no-audio` | No sound. |
 
 To debug a program, start mremu with its `.R88` image and the GDB stub enabled,

@@ -312,7 +312,8 @@ static void usage(void)
 	"                       (default: the controller until a game controller\n"
 	"                       is connected)\n"
 	"  -f, --fullscreen     start full screen\n"
-	"      --scale N        window size: N times 640x480 (default 1.5)\n"
+	"      --scale N        window size: N times 640x480 (default 2, or 1.5 if\n"
+	"                       that does not fit the screen)\n"
 	"      --no-audio       no sound\n"
 	"\n"
 	"Testing without a display:\n"
@@ -364,7 +365,7 @@ int main(int argc, char **argv)
 	int gdb_port = 0;
 	int ran = 1;				/* the last frame ran: a debugger hadn't stopped it */
 	int disk_ro = 0, no_save = 0, full = 0, no_audio = 0, headless = 0, semihost = 0;
-	double scale = 1.5;
+	double scale = 0;				/* 0: not given, chosen to fit the screen */
 	int hide_lo = -1, hide_hi = -1, fixed_random = -1;
 	long frames = -1, frame = 0;
 	uint16_t script_joy[6] = { 0 };
@@ -390,7 +391,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(a, "-k") || !strcmp(a, "--kbjoy")) kb_override = 1;
 		else if (!strcmp(a, "--keyboard")) kb_override = 0;
 		else if (!strcmp(a, "-f") || !strcmp(a, "--fullscreen")) full = 1;
-		else if (!strcmp(a, "--scale")) { NEED(); scale = atof(arg); }
+		else if (!strcmp(a, "--scale")) { NEED(); scale = atof(arg); if (scale < 0.5) scale = 0.5; }
 		else if (!strcmp(a, "--no-audio")) no_audio = 1;
 		else if (!strcmp(a, "--headless")) headless = 1;
 		else if (!strcmp(a, "--semihost")) semihost = 1;
@@ -424,7 +425,6 @@ int main(int argc, char **argv)
 #undef NEED
 	}
 	if (!prog) { usage(); return 1; }
-	if (scale < 0.5) scale = 0.5;
 
 	mr_init(&M);
 	if (profile) mr_enable_call_profile(&M);
@@ -469,9 +469,17 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+	if (scale == 0) {
+		/* 2x keeps the pixels even in both modes. Leave room for a title bar: macOS
+		   shrinks a window that doesn't fit, which would make them uneven. */
+		SDL_Rect area;
+		scale = 2;
+		if (SDL_GetDisplayUsableBounds(0, &area) == 0 && (area.w < 1280 || area.h < 960 + 32)) scale = 1.5;
+	}
 	win = SDL_CreateWindow("MiSTeRocket", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
 	                       (int)(640 * scale), (int)(480 * scale),
-	                       SDL_WINDOW_RESIZABLE | (full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
+	                       SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |	/* 1.5x is 3 whole pixels on Retina */
+	                       (full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0));
 	if (!win) { fprintf(stderr, "SDL: %s\n", SDL_GetError()); return 1; }
 	ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
 	if (!ren) ren = SDL_CreateRenderer(win, -1, 0);
