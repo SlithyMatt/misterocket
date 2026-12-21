@@ -54,8 +54,9 @@ wire [127:0] status;
 
 wire [1:0] ar = status[122:121];
 
-assign VIDEO_ARX = (!ar) ? 12'd4 : (ar - 1'd1);
-assign VIDEO_ARY = (!ar) ? 12'd3 : 12'd0;
+// The aspect ratio asked for; video_freak (below) makes VIDEO_ARX/ARY from it
+wire [11:0] arx = (!ar) ? 12'd4 : (ar - 1'd1);
+wire [11:0] ary = (!ar) ? 12'd3 : 12'd0;
 
 `include "build_id.v"
 localparam CONF_STR = {
@@ -65,6 +66,7 @@ localparam CONF_STR = {
 	"SC1,DAT,Mount Data;",		// the data disk, SD image 1, remembered by MiSTer
 	"-;",
 	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
+	"O[6],640x480 Scale,Integer,Fit;",
 	"O[5:3],Scandoubler Fx,None,HQ2x,CRT 25%,CRT 50%,CRT 75%;",
 	"-;",
 	"T[0],Reset;",
@@ -333,6 +335,30 @@ video_mixer #(.LINE_LENGTH(320), .GAMMA(1)) video_mixer
 	.VGA_VS(VGA_VS),
 	.VGA_HS(VGA_HS),
 	.VGA_DE(VGA_DE)
+);
+
+// HDMI size: 640x480 is shown at the largest whole multiple that fits the
+// screen (2x at 1080p), unless the OSD says to fit it to the screen's height.
+// 320x240 always fits the height. Only the Original aspect ratio is affected:
+// video_freak passes the others through, and also 4:3 when the screen is
+// smaller than the picture. Nothing is cropped, so its VGA_DE isn't needed.
+video_freak video_freak
+(
+	.CLK_VIDEO(CLK_VIDEO),
+	.CE_PIXEL(CE_PIXEL),
+	.VGA_VS(VGA_VS),
+	.HDMI_WIDTH(HDMI_WIDTH),
+	.HDMI_HEIGHT(HDMI_HEIGHT),
+	.VGA_DE(),
+	.VIDEO_ARX(VIDEO_ARX),
+	.VIDEO_ARY(VIDEO_ARY),
+
+	.VGA_DE_IN(VGA_DE),
+	.ARX(arx),
+	.ARY(ary),
+	.CROP_SIZE(12'd0),
+	.CROP_OFF(5'd0),
+	.SCALE((hires && !status[6]) ? 3'd4 : 3'd0)	// 4: whole multiples both ways
 );
 
 // LED: on while a program is running

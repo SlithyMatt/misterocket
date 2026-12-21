@@ -134,9 +134,9 @@ build/tb_vdp.vvp: tb_vdp.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv
 	mkdir -p build
 	iverilog -g2012 -DSIMULATION -s tb_vdp -o $@ tb_vdp.sv ../rtl/mr_vdp.sv ../rtl/mr_tdpram.sv
 
-build/tb_top.vvp: tb_top.sv pll_sim.v top_stubs.sv sdram_model.sv ../MiSTeRocket.sv $(RTL) $(CPU)
+build/tb_top.vvp: tb_top.sv pll_sim.v top_stubs.sv sdram_model.sv ../sys/video_freak.sv ../sys/math.sv ../MiSTeRocket.sv $(RTL) $(CPU)
 	mkdir -p build
-	iverilog -g2012 -DSIMULATION -I.. -s tb_top -o $@ tb_top.sv pll_sim.v top_stubs.sv sdram_model.sv ../MiSTeRocket.sv $(RTL) $(CPU)
+	iverilog -g2012 -DSIMULATION -I.. -s tb_top -o $@ tb_top.sv pll_sim.v top_stubs.sv sdram_model.sv ../sys/video_freak.sv ../sys/math.sv ../MiSTeRocket.sv $(RTL) $(CPU)
 
 build/bringup.R88: ../demo/bringup.asm $(INC) $(R88ASM)
 	$(R88ASM) -o $@ -l build/bringup.lst $(INC) ../demo/bringup.asm

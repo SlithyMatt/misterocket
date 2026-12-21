@@ -129,10 +129,10 @@ The VDP is original hardware, with ideas taken from tile/sprite consoles and the
 
 | Mode | Active | Total | H freq | Notes |
 |------|--------|-------|--------|-------|
-| Low-res (default) | 320×240 | 400×262 | 15.6 kHz | Native 240p for CRTs; the scaler does integer scaling for HDMI |
-| High-res | 640×480 | 800×525 | 31.25 kHz | VGA 60 Hz; on analog output it needs a 31 kHz-capable display |
+| Low-res (default) | 320×240 | 400×262 | 15.6 kHz | Native 240p for CRTs; on HDMI, scaled to the height of the screen |
+| High-res | 640×480 | 800×525 | 31.25 kHz | VGA 60 Hz; on HDMI, integer scaling by default (2× at 1080p); on analog output it needs a 31 kHz-capable display |
 
-Programs select the mode with a register. The OSD offers the standard MiSTer options: aspect ratio, scandoubler/scanline filters (`VGA_SL`) and the vertical crop/scale used by other cores.
+Programs select the mode with a register. The OSD offers the standard MiSTer options: aspect ratio and scandoubler/scanline filters (`VGA_SL`). **640x480 Scale** chooses how high-res is shown on HDMI with the Original aspect ratio: **Integer** (the default) is the largest whole multiple that fits the screen, with a border around it, and **Fit** fills the height of the screen. At 720p only 1× fits, so the picture is small there unless **Fit** is chosen.
 
 ### 5.2 Layers
 
